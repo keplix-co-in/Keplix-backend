@@ -300,6 +300,8 @@ export const billOut = (bill, quote = null) =>
         issued_at: iso(bill.issued_at),
         paid_at: iso(bill.paid_at),
         paid_method: bill.paid_method ?? null,
+        // Snapshot taken at issue time; [] for bills with no parts or issued before this existed.
+        parts_used: Array.isArray(bill.parts_used) ? bill.parts_used.map((p) => ({ name: p.name, quantity: p.quantity ?? null })) : [],
       }
     : null;
 
@@ -313,6 +315,8 @@ export const computeCan = (booking, role) => {
   const can = {
     check_in: false,
     start_inspection: false,
+    complete_inspection: false,
+    edit_parts: false,
     start_work: false,
     complete_work: false,
     request_extra_work: false,
@@ -334,8 +338,12 @@ export const computeCan = (booking, role) => {
       !job &&
       (CHECK_IN_FROM_STATUSES.includes(booking.status) || CHECK_IN_EXTRA_STATUSES.includes(booking.status));
     can.start_inspection = active && !bill && !job.inspection_started_at && !job.work_completed_at;
+    can.complete_inspection =
+      active && !bill && Boolean(job.inspection_started_at) && !job.inspection_completed_at && !job.work_completed_at;
     can.start_work = active && !bill && !job.work_started_at;
     can.complete_work = active && Boolean(job.work_started_at) && !job.work_completed_at;
+    // Parts list is editable until the bill snapshots it.
+    can.edit_parts = active && !bill;
     can.request_extra_work = active && !bill;
     can.issue_bill = active && !bill;
     can.void_bill = active && bill?.status === 'issued';
@@ -376,8 +384,29 @@ export const buildPricingView = (booking, role) => {
     }).total;
   }
 
+  // Booking summary for the job screens. customer_name is vendor-only: a
+  // customer already knows their own name and the key is simply omitted.
+  const vehicleRow = booking.bookingVehicle?.vehicle ?? null;
+  const summary = {
+    booking_id: booking.id,
+    booking_date: iso(booking.booking_date),
+    booking_time: booking.booking_time ?? null,
+    // Lets the vendor Payment page see a billed job whose service_completed
+    // call failed (status still in_progress) and offer to finish it.
+    booking_status: booking.status ?? null,
+    service_name: booking.service?.name ?? null,
+    vehicle: booking.bookingVehicle
+      ? {
+          name: [vehicleRow?.make, vehicleRow?.model].filter(Boolean).join(' ') || null,
+          registration: vehicleRow?.registration ?? null,
+        }
+      : null,
+  };
+  if (role === 'vendor') summary.customer_name = booking.user?.userProfile?.name ?? null;
+
   return {
     flow: 'v2',
+    summary,
     quote: {
       pricing_type: quote.pricing_type,
       segment: quote.segment ?? null,
@@ -400,11 +429,15 @@ export const buildPricingView = (booking, role) => {
       fuel_level: job?.fuel_level ?? null,
       condition_note: job?.condition_note ?? null,
       inspection_started_at: iso(job?.inspection_started_at),
+      inspection_completed_at: iso(job?.inspection_completed_at),
       work_started_at: iso(job?.work_started_at),
       work_completed_at: iso(job?.work_completed_at),
       // Check-in photos (G03) and "parts used" notes (G06). Both come from
       // side tables (BookingPhoto / BookingEvent type 'parts_used'); the job
       // row itself has no column for either.
+      parts: [...(booking.bookingJobParts ?? [])]
+        .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id)
+        .map((p) => ({ id: p.id, name: p.name, quantity: p.quantity ?? null })),
       photos: photosWhere(booking.bookingPhotos, (p) => p.kind === 'check_in'),
       parts_used: [...(booking.bookingEvents ?? [])]
         .filter((e) => e.type === PARTS_USED_EVENT)

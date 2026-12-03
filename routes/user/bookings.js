@@ -14,7 +14,7 @@ import {
 const router = express.Router();
 
 import { getPaymentByBooking } from '../../controllers/user/bookingController.js';
-import { getUserBookingPricing, userDecideExtraWork, userRequestCall, userBillLink } from '../../controllers/user/pricingController.js';
+import { getUserBookingPricing, userDecideExtraWork, userRequestCall, userBillLink, userPendingExtraWork, userBookingHealthSheet } from '../../controllers/user/pricingController.js';
 import { decisionSchema } from '../../validators/pricingV2Validators.js';
 
 /**
@@ -481,6 +481,46 @@ router.post('/bookings', protect, validateRequest(createBookingSchema), createBo
  *         description: Booking or request not found
  */
 router.get('/bookings/:id/pricing', protect, getUserBookingPricing);
+
+/**
+ * @swagger
+ * /service_api/user/extra-work/pending:
+ *   get:
+ *     summary: The caller's extra-work requests waiting for a decision
+ *     description: Pending or partially answered requests that still have pending items, on the caller's accepted, active v2 bookings. Newest first, max 10. total is the pending items' total.
+ *     tags: [Bookings, Pricing v2]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ items: [{ bookingId, requestId, garage_name, first_item_name, item_count, total }] }"
+ */
+router.get('/extra-work/pending', protect, userPendingExtraWork);
+
+/**
+ * @swagger
+ * /service_api/user/bookings/{id}/health-sheet:
+ *   get:
+ *     summary: The car health report of a booking
+ *     description: Same shape as GET /garage/health-sheets/{id} ({ healthSheet }). 403 FORBIDDEN for someone else's booking, 404 NOT_FOUND when none was added.
+ *     tags: [Bookings]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: "{ healthSheet }"
+ *       403:
+ *         description: FORBIDDEN
+ *       404:
+ *         description: NOT_FOUND
+ */
+router.get('/bookings/:id/health-sheet', protect, userBookingHealthSheet);
 
 /**
  * @swagger

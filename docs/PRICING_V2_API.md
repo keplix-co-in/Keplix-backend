@@ -193,7 +193,8 @@ clients refetch `/pricing`. It also creates an in-app notification + push:
 
 | type | to | title / body |
 |---|---|---|
-| `job_checked_in` | customer | "Your car has been checked in" / "{garage} has started your booking #{id}." |
+| `job_checked_in` | customer | "Your service has started" / "{garage} started work on your {service}." (reworded 2026-12-03) |
+| `job_started_early` | customer | "Your service started early" / "{garage} started your {service} early." (sent instead of `job_checked_in` when check-in is before the booked date+time, IST) |
 | `extra_work_requested` | customer | "Approval needed" / "{garage} recommends extra work. Review and approve or reject each item." |
 | `extra_work_decided` | vendor | "Customer responded" / "Booking #{id}: {n} approved, {m} rejected." |
 | `extra_work_call_requested` | vendor | "Customer wants a call" / "Booking #{id}: call the customer about the extra work." |
@@ -333,3 +334,42 @@ read from the open FinalBill (not a Booking column). `null` for legacy rows and 
 Vendor booking list rows additionally carry (no new Booking columns; joined in the same query):
 - `vehicle`: `{ make, model, registration, segment, fuel_type }` (each string or `null`) from the BookingVehicle snapshot + linked Vehicle, or `null` when the booking has no BookingVehicle row.
 - `notes`: the customer's booking note (`Booking.notes`) as a string, or `null` when empty.
+
+
+## 10. Job flow redesign (added 2026-12-03, all additive, uncommitted)
+
+Schema: `BookingJob.inspection_completed_at DateTime?`, new table `BookingJobPart`, `FinalBill.parts_used Json?`.
+Applied by `prisma db push` on deploy.
+
+### Check-in (changed)
+- **Same-day rule (owner 2026-12-03):** `POST check-in` returns `409 NOT_BOOKING_DAY` ("You can start this job on its booking day") when
+  today's IST date is before the booking's day. `booking_date` is UTC midnight of the IST day the customer chose, so the comparison is
+  IST-date-of-now vs that day: a check-in at 00:30 IST on the booking day (19:00 UTC the day before) is allowed. After the booking
+  day it stays allowed. The check runs before the status change.
+- Before booking date+time (IST) the customer gets `job_started_early`, otherwise `job_checked_in`.
+- Check-in sets any `BookingEarlyStart` row with `status: 'pending'` to `'superseded'`.
+
+### Inspection complete
+`POST /service_api/vendor/bookings/:id/inspection/complete` (no body) returns the pricing object (200). Audit event `inspection_completed`, no notification.
+`409 INSPECTION_NOT_STARTED`, `409 INVALID_STATE` (work already complete), `409 BILL_EXISTS`, `409 NOT_CHECKED_IN`. Repeat = 200 no-op, no second event.
+`can.complete_inspection = active && !bill && inspection_started_at && !inspection_completed_at && !work_completed_at`.
+`job.inspection_completed_at` is ISO or `null`. `start_work` is unchanged (does not need inspection complete).
+
+### Parts used list
+`PUT /service_api/vendor/bookings/:id/parts-used` body `{ "parts": [{ "name": "1..80 chars", "quantity": "0..20 chars, optional" }] }` (max 30; `[]` clears).
+Replaces the whole list in order; returns the pricing object (200). `400 VALIDATION_ERROR`, `409 NOT_CHECKED_IN`, `409 BILL_EXISTS`, `409 INVALID_STATE`.
+Audit event `parts_list_saved` `{count}`. No price effect. The older `POST parts-used {note}` is untouched.
+Pricing object: `job.parts: [{ id, name, quantity|null }]` (in order), `can.edit_parts = active && !bill`, and `job.parts_used` keeps the old free-text notes `[{note, at}]`.
+`bill.parts_used: [{ name, quantity|null }]` is a snapshot taken at issue time (`[]` when none, or for older bills).
+
+### Booking summary
+Both roles get `summary` in the pricing object:
+`{ booking_id, booking_date (ISO), booking_time ("HH:mm"|null), booking_status (Booking.status, e.g. "in_progress"), service_name, vehicle: { name: "Make Model"|null, registration|null } | null, customer_name }`.
+`vehicle` is `null` when the booking has no BookingVehicle row. `customer_name` is present for the vendor role only (the key is absent for the customer; `null` if the profile has no name).
+
+### Customer reads (`/service_api/user/...`)
+- `GET extra-work/pending` returns `{ items: [{ bookingId, requestId, garage_name|null, first_item_name, item_count, total }] }`.
+  Requests with status `pending` or `partially_approved` that still have pending items, on the caller's accepted, active (in_progress / service_completed) v2 bookings.
+  `item_count` and `total` count the pending items only. Newest first, max 10.
+- `GET bookings/:id/health-sheet` returns `{ healthSheet }` exactly as `GET garage/health-sheets/:id` does (sheet with `items[].component`).
+  `403 FORBIDDEN` for someone else's booking, `404 NOT_FOUND` when the booking or its sheet does not exist, `400` for a bad id.

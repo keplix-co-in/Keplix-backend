@@ -7,12 +7,14 @@ import { publicBaseUrl } from '../../util/publicBaseUrl.js';
 import { parseIdParam } from '../../util/parseIdParam.js';
 import {
   checkIn,
+  completeInspection,
   completeWork,
   getPricing,
   addPhotos,
   createBillLink,
   getCustomerContact,
   recordPartsUsed,
+  replacePartsUsed,
   issueFinalBill,
   requestExtraWork,
   sendPricingError,
@@ -56,6 +58,7 @@ const action = (label, run) => async (req, res) => {
 
 export const vendorCheckIn = action('check-in', (ctx, req) => checkIn(ctx, req.body ?? {}));
 export const vendorStartInspection = action('inspection/start', (ctx) => startInspection(ctx));
+export const vendorCompleteInspection = action('inspection/complete', (ctx) => completeInspection(ctx));
 export const vendorStartWork = action('work/start', (ctx) => startWork(ctx));
 export const vendorCompleteWork = action('work/complete', (ctx) => completeWork(ctx));
 export const vendorRequestExtraWork = action('extra-work', (ctx, req) => requestExtraWork(ctx, req.body));
@@ -95,6 +98,8 @@ export const vendorAddPhotos = action('photos', (ctx, req) => {
 });
 
 export const vendorPartsUsed = action('parts-used', (ctx, req) => recordPartsUsed(ctx, req.body.note));
+
+export const vendorReplaceParts = action('parts-used list', (ctx, req) => replacePartsUsed(ctx, req.body.parts));
 
 export const vendorCustomerContact = async (req, res) => {
   const ctx = ctxOf(req, res);

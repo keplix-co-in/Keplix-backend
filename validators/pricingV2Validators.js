@@ -83,6 +83,22 @@ export const decisionSchema = z
     }
   });
 
+// Job-flow redesign: the editable parts list (PUT /bookings/:id/parts-used).
+// Named partsListSchema because partsUsedSchema above is the older note body.
+// No price field: parts used is a record only (money comes from the quote or
+// customer-approved extra work).
+export const MAX_PARTS_LIST = 30;
+export const partsListSchema = z.object({
+  parts: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, { message: 'Part name is required' }).max(80, { message: 'Part name is too long' }),
+        quantity: z.string().trim().max(20, { message: 'Quantity is too long' }).optional(),
+      }),
+    )
+    .max(MAX_PARTS_LIST, { message: `At most ${MAX_PARTS_LIST} parts` }),
+});
+
 // G06 "Parts used": a free-text note recorded as a BookingEvent (no table).
 export const partsUsedSchema = z.object({
   note: z.string().trim().min(1, { message: 'Note is required' }).max(300),

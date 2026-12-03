@@ -14,6 +14,8 @@ import {
   getVendorBookingPricing,
   vendorCheckIn,
   vendorStartInspection,
+  vendorCompleteInspection,
+  vendorReplaceParts,
   vendorStartWork,
   vendorCompleteWork,
   vendorRequestExtraWork,
@@ -26,7 +28,7 @@ import {
   vendorBillLink,
 } from '../../controllers/vendor/pricingController.js';
 import { getBookingEarnings, getEarningsSummary } from '../../controllers/vendor/earningsController.js';
-import { checkInSchema, extraWorkSchema, voidBillSchema, markPaidSchema, partsUsedSchema } from '../../validators/pricingV2Validators.js';
+import { checkInSchema, extraWorkSchema, voidBillSchema, markPaidSchema, partsUsedSchema, partsListSchema } from '../../validators/pricingV2Validators.js';
 
 const router = express.Router();
 
@@ -347,6 +349,30 @@ router.post('/bookings/:id/inspection/start', protect, vendorOnly, requireApprov
 
 /**
  * @swagger
+ * /service_api/vendor/bookings/{id}/inspection/complete:
+ *   post:
+ *     summary: Mark the inspection complete
+ *     description: Needs the inspection started (409 INSPECTION_NOT_STARTED). Idempotent. 409 INVALID_STATE after the work is complete, 409 BILL_EXISTS once a bill is open.
+ *     tags: [Vendor, Pricing v2]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: Booking ID
+ *     responses:
+ *       200:
+ *         description: The updated pricing object (same shape as GET pricing)
+ *       409:
+ *         description: INSPECTION_NOT_STARTED, INVALID_STATE, BILL_EXISTS, NOT_CHECKED_IN, NOT_V2
+ */
+router.post('/bookings/:id/inspection/complete', protect, vendorOnly, requireApprovedVendor, vendorCompleteInspection);
+
+/**
+ * @swagger
  * /service_api/vendor/bookings/{id}/work/start:
  *   post:
  *     summary: Start the work
@@ -567,6 +593,25 @@ router.post('/bookings/:id/photos', protect, vendorOnly, requireApprovedVendor, 
  *       - bearerAuth: []
  */
 router.post('/bookings/:id/parts-used', protect, vendorOnly, requireApprovedVendor, validateRequest(partsUsedSchema), vendorPartsUsed);
+
+/**
+ * @swagger
+ * /service_api/vendor/bookings/{id}/parts-used:
+ *   put:
+ *     summary: Replace the parts-used list
+ *     description: Body {parts:[{name, quantity?}]} (max 30). Replaces the whole list; an empty list clears it. No price effect. 409 NOT_CHECKED_IN, 409 BILL_EXISTS once a bill is open.
+ *     tags: [Vendor, Pricing v2]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: The updated pricing object (job.parts holds the list)
+ *       400:
+ *         description: VALIDATION_ERROR
+ *       409:
+ *         description: NOT_CHECKED_IN, BILL_EXISTS, INVALID_STATE
+ */
+router.put('/bookings/:id/parts-used', protect, vendorOnly, requireApprovedVendor, validateRequest(partsListSchema), vendorReplaceParts);
 
 /**
  * @swagger

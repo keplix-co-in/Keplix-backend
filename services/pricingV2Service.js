@@ -30,6 +30,7 @@ import {
   PARTS_USED_EVENT,
   V2_ACTIVE_STATUSES,
 } from '../util/pricingV2.js';
+import { bookingStartInstant, isBeforeBookingDay } from '../util/istDate.js';
 import { BillLinkUnavailableError, signBillToken } from '../util/billToken.js';
 
 export const PRICING_UPDATED_EVENT = 'booking:pricing_updated';
@@ -61,6 +62,11 @@ export const PRICING_BOOKING_INCLUDE = {
   // Job photos (G03/G04) and "parts used" notes (G06): side tables, no Booking columns.
   bookingPhotos: true,
   bookingEvents: { where: { type: PARTS_USED_EVENT }, orderBy: { created_at: 'asc' }, take: 50 },
+  // Job-flow redesign: the editable parts list, and the booking summary
+  // (car + customer name) shown on the job screens.
+  bookingJobParts: { orderBy: { sort: 'asc' } },
+  bookingVehicle: { include: { vehicle: { select: { make: true, model: true, registration: true } } } },
+  user: { select: { userProfile: { select: { name: true } } } },
 };
 
 // Bounds so one booking cannot accumulate unlimited Cloudinary uploads / notes.
@@ -196,6 +202,16 @@ export const checkIn = (ctx, body = {}) =>
       throw new PricingError(409, 'INVALID_STATE', `Cannot check in a booking that is ${booking.status}`);
     }
 
+    // Owner decision 2026-12-03: Start job is same-day only. Before the booking
+    // day (IST) it is refused; after it stays allowed (late jobs happen). Runs
+    // before the status transition so a refusal changes nothing.
+    const now = new Date();
+    if (isBeforeBookingDay(booking.booking_date, now)) {
+      throw new PricingError(409, 'NOT_BOOKING_DAY', 'You can start this job on its booking day');
+    }
+    const startsAt = bookingStartInstant(booking.booking_date, booking.booking_time);
+    const startedEarly = startsAt !== null && now < startsAt;
+
     if (CHECK_IN_FROM_STATUSES.includes(booking.status)) {
       // Guarded transition, the same pattern as updateBookingStatus: the
       // precondition is repeated in the WHERE so a cancellation committing
@@ -222,25 +238,36 @@ export const checkIn = (ctx, body = {}) =>
       },
     });
 
+    // A pending "request early start" is moot once the garage just starts:
+    // close it so the customer is not asked about it afterwards.
+    await tx.bookingEarlyStart.updateMany({
+      where: { bookingId: booking.id, status: 'pending' },
+      data: { status: 'superseded' },
+    });
+
     return {
       event: { type: 'job_checked_in', payload: { odometer_km: body.odometer_km ?? null, fuel_level: body.fuel_level ?? null, from_status: booking.status } },
-      notify: [{ type: NOTIFICATION_TYPES.JOB_CHECKED_IN, to: ROLE_USER }],
+      notify: [{
+        type: startedEarly ? NOTIFICATION_TYPES.JOB_STARTED_EARLY : NOTIFICATION_TYPES.JOB_CHECKED_IN,
+        to: ROLE_USER,
+        vars: { serviceName: booking.service?.name },
+      }],
       // Booking lists refresh on this existing event; the status changed.
       sockets: [{ event: 'booking_updated', data: { bookingId: booking.id, status: 'in_progress' } }],
     };
   });
 
-const jobTimestampAction = (field, eventType, { needs, notifyType } = {}) => (ctx) =>
+const jobTimestampAction = (field, eventType, { needs, needsCode = 'WORK_NOT_STARTED', needsMessage = 'Start the work first', notifyType } = {}) => (ctx) =>
   runAction({ ...ctx, role: ROLE_VENDOR }, async (tx, booking) => {
     requireCheckedIn(booking);
     requireActive(booking);
     if (needs && !booking.bookingJob[needs]) {
-      throw new PricingError(409, 'WORK_NOT_STARTED', 'Start the work first');
+      throw new PricingError(409, needsCode, needsMessage);
     }
     // Repeat taps are a no-op (no second audit row or notification).
     if (booking.bookingJob[field]) return {};
     // Mirrors can.start_inspection: inspecting after the work is done is meaningless.
-    if (field === 'inspection_started_at' && booking.bookingJob.work_completed_at) {
+    if ((field === 'inspection_started_at' || field === 'inspection_completed_at') && booking.bookingJob.work_completed_at) {
       throw new PricingError(409, 'INVALID_STATE', 'The work is already complete');
     }
     if (field !== 'work_completed_at') requireNoOpenBill(booking);
@@ -257,6 +284,12 @@ const jobTimestampAction = (field, eventType, { needs, notifyType } = {}) => (ct
   });
 
 export const startInspection = jobTimestampAction('inspection_started_at', 'inspection_started');
+// Job-flow redesign: the garage marks the inspection finished (needs it started).
+export const completeInspection = jobTimestampAction('inspection_completed_at', 'inspection_completed', {
+  needs: 'inspection_started_at',
+  needsCode: 'INSPECTION_NOT_STARTED',
+  needsMessage: 'Start the inspection first',
+});
 export const startWork = jobTimestampAction('work_started_at', 'work_started');
 export const completeWork = jobTimestampAction('work_completed_at', 'work_completed', {
   needs: 'work_started_at',
@@ -316,6 +349,93 @@ export const recordPartsUsed = (ctx, note) =>
     }
     // runAction writes the audit row, which IS the record (no table of its own).
     return { status: 201, event: { type: PARTS_USED_EVENT, payload: { note: note.trim() } } };
+  });
+
+/**
+ * GET /user/extra-work/pending: the caller's open extra-work requests (pending
+ * or partially answered, still holding pending items) on v2 bookings that are
+ * accepted and active. Powers the Home "Approval needed" card. Newest first,
+ * max 10; `total` is the pending items' total only.
+ */
+export const listPendingExtraWork = async (userId) => {
+  const requests = await prisma.extraWorkRequest.findMany({
+    where: {
+      status: { in: ['pending', 'partially_approved'] },
+      items: { some: { decision: 'pending' } },
+      booking: {
+        userId,
+        vendor_status: 'accepted',
+        status: { in: V2_ACTIVE_STATUSES },
+        bookingQuote: { isNot: null },
+      },
+    },
+    include: {
+      items: true,
+      booking: { select: { id: true, service: { select: { vendor: { select: { vendorProfile: { select: { business_name: true } } } } } } } },
+    },
+    orderBy: { id: 'desc' },
+    take: 10,
+  });
+  const items = requests.map((r) => {
+    const pending = (r.items ?? [])
+      .filter((i) => i.decision === 'pending')
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id);
+    return {
+      bookingId: r.booking?.id ?? r.bookingId,
+      requestId: r.id,
+      garage_name: garageNameOf(r.booking),
+      first_item_name: pending[0]?.name ?? null,
+      item_count: pending.length,
+      total: fromPaise(pending.reduce((sum, i) => sum + toPaise(i.line_total), 0)),
+    };
+  });
+  return { items };
+};
+
+/**
+ * GET /user/bookings/:id/health-sheet: the sheet in the same shape as
+ * GET /garage/health-sheets/:id ({ healthSheet }). Owner only.
+ */
+export const getBookingHealthSheet = async ({ bookingId, actorId }) => {
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId }, select: { id: true, userId: true } });
+  if (!booking) throw new PricingError(404, 'NOT_FOUND', 'Booking not found');
+  if (booking.userId !== actorId) throw new PricingError(403, 'FORBIDDEN', 'This booking is not yours');
+  const sheet = await prisma.healthSheet.findFirst({
+    where: { bookingId },
+    include: { items: { include: { component: true } } },
+  });
+  if (!sheet) throw new PricingError(404, 'NOT_FOUND', 'Health sheet not found');
+  return { healthSheet: sheet };
+};
+
+export const MAX_PARTS_LIST = 30;
+
+/**
+ * Job-flow redesign: replace the whole parts-used list (add / edit / delete is
+ * one PUT). A record only: no price, so it can never change what the customer
+ * owes. Locked once a bill exists because the bill snapshots the list.
+ */
+export const replacePartsUsed = (ctx, parts) =>
+  runAction({ ...ctx, role: ROLE_VENDOR }, async (tx, booking) => {
+    requireCheckedIn(booking);
+    requireActive(booking);
+    requireNoOpenBill(booking);
+    if (parts.length > MAX_PARTS_LIST) {
+      throw new PricingError(400, 'VALIDATION_ERROR', `At most ${MAX_PARTS_LIST} parts`);
+    }
+    await tx.bookingJobPart.deleteMany({ where: { bookingId: booking.id } });
+    if (parts.length > 0) {
+      await tx.bookingJobPart.createMany({
+        data: parts.map((p, i) => ({
+          bookingId: booking.id,
+          name: p.name.trim().slice(0, 80),
+          quantity: p.quantity?.trim() ? p.quantity.trim().slice(0, 20) : null,
+          sort: i,
+          created_by: ctx.actorId,
+        })),
+      });
+    }
+    return { event: { type: 'parts_list_saved', payload: { count: parts.length } } };
   });
 
 const DEAD_STATUSES = ['cancelled', 'canceled', 'refunded'];
@@ -532,6 +652,8 @@ export const issueFinalBill = (ctx) =>
         parts_total: built.parts_total,
         total: built.total,
         issued_by: ctx.actorId,
+        // Snapshot so the bill never changes after the fact (no price effect).
+        parts_used: (booking.bookingJobParts ?? []).map((p) => ({ name: p.name, quantity: p.quantity ?? null })),
         lines: {
           create: built.lines.map((l, i) => ({
             kind: l.kind,

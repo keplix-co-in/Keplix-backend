@@ -64,6 +64,8 @@ const fake = {
     }),
     updateMany: jest.fn(async ({ where, data }) => updateRows(db.job ? [db.job] : [], where, data)),
   },
+  // checkIn closes any pending early-start request (job-flow redesign B1).
+  bookingEarlyStart: { updateMany: jest.fn(async () => ({ count: 0 })) },
   extraWorkRequest: {
     create: jest.fn(async ({ data }) => {
       const { items, ...rest } = data;

@@ -86,6 +86,7 @@ export const NOTIFICATION_TYPES = {
   // the UPPERCASE types above: the contract names them this way and both
   // apps match push types case-insensitively. Do not "normalise" one set.
   JOB_CHECKED_IN: 'job_checked_in',
+  JOB_STARTED_EARLY: 'job_started_early',
   EXTRA_WORK_REQUESTED: 'extra_work_requested',
   EXTRA_WORK_DECIDED: 'extra_work_decided',
   EXTRA_WORK_CALL_REQUESTED: 'extra_work_call_requested',
@@ -581,11 +582,20 @@ export const notificationTemplates = {
 
   // --- Pricing v2: workshop flow and final bill --------------------------
 
+  // Job-flow redesign 2026-12-03: "Start job" is a direct tap, so the copy says
+  // the service started rather than "car checked in".
   [T.JOB_CHECKED_IN]: (v = {}) => ({
     type: T.JOB_CHECKED_IN,
-    title: 'Your car has been checked in',
-    body: `${garageName(v.garageName)} has started ${bookingRef(v.bookingId)}.`,
+    title: 'Your service has started',
+    body: `${garageName(v.garageName)} started work on your ${serviceName(v.serviceName)}.`,
     data: bookingData(T.JOB_CHECKED_IN, v),
+  }),
+
+  [T.JOB_STARTED_EARLY]: (v = {}) => ({
+    type: T.JOB_STARTED_EARLY,
+    title: 'Your service started early',
+    body: `${garageName(v.garageName)} started your ${serviceName(v.serviceName)} early.`,
+    data: bookingData(T.JOB_STARTED_EARLY, v),
   }),
 
   [T.EXTRA_WORK_REQUESTED]: (v = {}) => ({

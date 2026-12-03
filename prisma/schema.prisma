@@ -297,6 +297,7 @@ model Booking {
   finalBills        FinalBill[]
   bookingEvents     BookingEvent[]
   bookingPhotos     BookingPhoto[]
+  bookingJobParts   BookingJobPart[]
 
   @@index([userId])
   @@index([serviceId])
@@ -1097,8 +1098,9 @@ model BookingEarlyStart {
   // the two can be compared directly.
   requested_time String
 
-  // pending -> accepted | declined. Free text, matching the rest of the
-  // schema's status columns.
+  // pending -> accepted | declined | superseded (superseded = the garage
+  // started the job directly via check-in, 2026-12-03 job-flow redesign).
+  // Free text, matching the rest of the schema's status columns.
   status String @default("pending")
 
   requestedById Int?
@@ -1187,12 +1189,31 @@ model BookingJob {
   fuel_level            String?
   condition_note        String?   @db.VarChar(500)
   inspection_started_at DateTime?
+  // Job-flow redesign 2026-12-03: the garage marks the inspection finished.
+  inspection_completed_at DateTime?
   work_started_at       DateTime?
   work_completed_at     DateTime?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+// Parts fitted during the job (a record only, no price). The garage replaces
+// the whole list via PUT /bookings/:id/parts-used until a bill is issued.
+model BookingJobPart {
+  id        Int      @id @default(autoincrement())
+  bookingId Int
+  name      String   @db.VarChar(80)
+  quantity  String?  @db.VarChar(20)
+  sort      Int      @default(0)
+  created_by Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
 }
 
 // Extra work the garage asks the customer to approve. Immutable once sent:
@@ -1280,6 +1301,9 @@ model FinalBill {
   // it. 'cash' | 'upi' | 'card' | 'online'. Customers never confirm payment.
   paid_method          String?   @db.VarChar(10)
   marked_paid_by       Int?
+  // Job-flow redesign 2026-12-03: snapshot of the parts-used list at issue
+  // time ([{name, quantity}]) so the bill never changes afterwards. No price effect.
+  parts_used           Json?
 
   booking Booking         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   lines   FinalBillLine[]
