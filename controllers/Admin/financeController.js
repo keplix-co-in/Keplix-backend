@@ -20,7 +20,8 @@ export const getFinanceKpis = async (req, res) => {
       // shown as its own separate deduction below, not by hiding the payment.
       prisma.payment.aggregate({
         _sum: { amount: true },
-        where: { status: { in: ["success", "refunded"] } }
+        // L-08 (audit 2026-12-03): booking payments only; subscription payments (no bookingId) are not escrow.
+        where: { status: { in: ["success", "refunded"] }, bookingId: { not: null } }
       }),
       // Disbursed to Vendors
       prisma.payment.aggregate({

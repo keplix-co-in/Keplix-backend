@@ -199,7 +199,12 @@ describe('auto-confirm cron', () => {
     mockPrisma.booking.findMany.mockResolvedValue([]);
     await manager.autoConfirmCompletedBookings(NOW);
     const { where } = mockPrisma.booking.findMany.mock.calls[0][0];
-    expect(where.OR[1]).toEqual({ payment: { is: null } });
+    expect(where.OR[1].payment).toEqual({ is: null });
+    // C-02 follow-up: unsettled v2 bills must not jam the batch.
+    expect(where.OR[1].OR).toEqual([
+      { bookingQuote: { is: null } },
+      { finalBills: { some: { OR: [{ status: 'paid' }, { status: 'issued', total: 0 }] } } },
+    ]);
   });
 
   test('confirms each candidate through the customer confirmation path (no rating) and notifies the customer', async () => {

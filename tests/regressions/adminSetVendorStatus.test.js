@@ -63,7 +63,7 @@ describe('setVendorStatus', () => {
   test('approves a pending vendor', async () => {
     const res = await run();
     expect(mockPrisma.vendorProfile.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: 5 }, data: { status: 'approved' } })
+      expect.objectContaining({ where: { userId: 5 }, data: expect.objectContaining({ status: 'approved', decided_at: expect.any(Date) }) })
     );
     expect(res.status).not.toHaveBeenCalledWith(500);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: 'Vendor approved.' }));

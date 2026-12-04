@@ -59,7 +59,7 @@ beforeEach(() => {
 
 describe('updateBookingStatus stale-write guard — FIXED, regression guard', () => {
   test('the guard and the write are one statement: allowedFrom is repeated in updateMany WHERE', async () => {
-    mockPrisma.booking.findFirst.mockResolvedValue({ id: BOOKING_ID, status: 'confirmed', createdAt: new Date() });
+    mockPrisma.booking.findFirst.mockResolvedValue({ id: BOOKING_ID, status: 'in_progress', createdAt: new Date() });
     mockPrisma.booking.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.booking.findUnique.mockResolvedValue({
       id: BOOKING_ID, userId: 1, status: 'completed', service: { id: 7, vendorId: VENDOR },
@@ -78,7 +78,7 @@ describe('updateBookingStatus stale-write guard — FIXED, regression guard', ()
         where: expect.objectContaining({
           id: BOOKING_ID,
           service: { vendorId: VENDOR },
-          status: { in: ['in_progress', 'confirmed', 'scheduled'] },
+          status: { in: ['in_progress'] },
         }),
         data: expect.objectContaining({
           status: 'service_completed',
@@ -93,7 +93,7 @@ describe('updateBookingStatus stale-write guard — FIXED, regression guard', ()
     // the time updateMany runs, a concurrent cancellation has already moved
     // the row to 'cancelled', so the WHERE's status:{in:[...]} no longer
     // matches and count is 0.
-    mockPrisma.booking.findFirst.mockResolvedValue({ id: BOOKING_ID, status: 'confirmed', createdAt: new Date() });
+    mockPrisma.booking.findFirst.mockResolvedValue({ id: BOOKING_ID, status: 'in_progress', createdAt: new Date() });
     mockPrisma.booking.updateMany.mockResolvedValue({ count: 0 });
     mockPrisma.booking.findUnique.mockResolvedValue({ status: 'cancelled' });
 

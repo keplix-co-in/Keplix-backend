@@ -131,13 +131,24 @@ describe('verifyAndRecordPayment — on_top vs legacy', () => {
 });
 
 describe('recordCapturedPaymentFromWebhook — on_top vs legacy', () => {
-  test('on_top notes on the payment entity, order fetch fails: falls back to payment notes', async () => {
-    rz.orders.fetch.mockRejectedValue(new Error('network'));
+  test('on_top order confirms the booking: recorded with frozen on_top notes', async () => {
+    rz.orders.fetch.mockResolvedValue({ id: 'order_1', notes: onTopNotes });
     const out = await recordCapturedPaymentFromWebhook({
       orderId: 'order_1', paymentId: 'pay_1', amountPaise: 110000, bookingIdHint: '1', notes: onTopNotes,
     });
     expect(out.created).toBe(true);
     expect(mockPrisma.payment.upsert.mock.calls[0][0].create).toMatchObject({ amount: 1100, vendorAmount: 1000, feeModel: 'on_top' });
+  });
+
+  // M-05: the payment's own notes are client-controlled, so when the order
+  // cannot be fetched the bookingId hint is NOT trusted any more.
+  test('order fetch fails: hint ignored (unresolved), nothing recorded', async () => {
+    rz.orders.fetch.mockRejectedValue(new Error('network'));
+    const out = await recordCapturedPaymentFromWebhook({
+      orderId: 'order_1', paymentId: 'pay_1', amountPaise: 110000, bookingIdHint: '1', notes: onTopNotes,
+    });
+    expect(out).toMatchObject({ created: false, unresolved: true });
+    expect(mockPrisma.payment.upsert).not.toHaveBeenCalled();
   });
 
   test('legacy order: still records the old split', async () => {

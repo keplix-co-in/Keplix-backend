@@ -125,16 +125,48 @@ export const deleteNotification = async (req, res) => {
 
 // @desc    Update FCM Token
 // @route   PUT /interactions/api/users/fcm-token/
+//
+// C-01 (audit 2026-12-03): one push token = one user. On a shared phone the
+// previous account's row kept the same token, so user A's booking pushes kept
+// arriving for user B. Registering a token now clears it from every other user
+// in the same transaction.
 export const updateFcmToken = async (req, res) => {
-    const { fcmToken } = req.body;
+    const { fcmToken } = req.body ?? {};
     const userId = req.user.id; // From authMiddleware
 
+    if ((fcmToken !== null && fcmToken !== undefined && typeof fcmToken !== 'string') || (fcmToken && fcmToken.length > 4096)) {
+        return res.status(400).json({ message: 'fcmToken must be a string or null', code: 'VALIDATION_ERROR' });
+    }
+    const token = typeof fcmToken === 'string' && fcmToken.trim() !== '' ? fcmToken.trim() : null;
+    if (token === null) {
+        // null/'' clears the caller's own token (logout)
+        try {
+            await prisma.user.update({ where: { id: userId }, data: { fcmToken: null } });
+            return res.json({ message: 'FCM Token Updated' });
+        } catch (error) {
+            console.error(error);
+            return res.status(500).json({ message: 'Server Error' });
+        }
+    }
+
     try {
-        await prisma.user.update({
-            where: { id: userId },
-            data: { fcmToken }
-        });
+        await prisma.$transaction([
+            prisma.user.updateMany({ where: { fcmToken: token, id: { not: userId } }, data: { fcmToken: null } }),
+            prisma.user.update({ where: { id: userId }, data: { fcmToken: token } }),
+        ]);
         res.json({ message: 'FCM Token Updated' });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Server Error' });
+    }
+}
+
+// @desc    Remove the caller's FCM token (call on logout / account delete)
+// @route   DELETE /interactions/api/users/fcm-token/
+export const removeFcmToken = async (req, res) => {
+    try {
+        await prisma.user.update({ where: { id: req.user.id }, data: { fcmToken: null } });
+        res.json({ message: 'FCM Token Removed' });
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Server Error' });

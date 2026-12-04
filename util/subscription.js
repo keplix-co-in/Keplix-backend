@@ -91,14 +91,22 @@ export const __resetPlanSeedCache = () => { plansSeeded = false; };
 export const getOrCreateSubscription = async (vendorId, now = new Date(), db = prisma) => {
   const found = await db.vendorSubscription.findUnique({ where: { vendorId } });
   if (found) return found;
+  // M-02 (audit 2026-12-03, owner decision): ONE trial per account. The trial
+  // row is unique per vendorId and no code path deletes or resets it; the one
+  // way left to get a second trial is a missing row for a vendor that already
+  // has subscription history (lost/deleted row). That vendor has used its
+  // trial, so the recreated row is born already expired instead of fresh.
+  const priorPayment = await db.subscriptionPayment?.findFirst?.({ where: { vendorId, status: 'paid' }, select: { id: true } });
+  const trialUsed = Boolean(priorPayment);
+  const startsAt = trialUsed ? new Date(ms(now) - (TRIAL_DAYS + GRACE_DAYS + 1) * DAY_MS) : new Date(ms(now));
   try {
     return await db.vendorSubscription.create({
       data: {
         vendorId,
         plan_code: TRIAL_PLAN_CODE,
         period: 'trial',
-        starts_at: new Date(ms(now)),
-        ends_at: new Date(ms(now) + TRIAL_DAYS * DAY_MS),
+        starts_at: startsAt,
+        ends_at: new Date(ms(startsAt) + TRIAL_DAYS * DAY_MS),
       },
     });
   } catch (err) {

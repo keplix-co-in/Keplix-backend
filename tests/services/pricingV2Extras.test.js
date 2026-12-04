@@ -41,7 +41,7 @@ const fake = {
       return data;
     }),
   },
-  finalBill: { findUnique: jest.fn(async ({ where }) => db.bills.find((b) => b.id === where.id) ?? null) },
+  finalBill: { findMany: jest.fn(async () => []), findUnique: jest.fn(async ({ where }) => db.bills.find((b) => b.id === where.id) ?? null) },
   payment: { findMany: jest.fn(async () => db.paymentsForVendor ?? []) },
   $transaction: jest.fn(async (fn) => fn(fake)),
 };

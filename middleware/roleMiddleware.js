@@ -1,4 +1,5 @@
 import prisma from "../util/prisma.js";
+import { getOrCreateSubscription, subscriptionStatus } from "../util/subscription.js";
 // @desc    Role-based permissions
 // @access  Protected
 
@@ -39,6 +40,25 @@ export const requireApprovedVendor = async (req, res, next) => {
             success: false,
             code: 'VENDOR_NOT_APPROVED',
             message: 'Your vendor account is awaiting approval.',
+        });
+    } catch (err) {
+        return next(err);
+    }
+};
+
+// M-01 / L-16 (audit 2026-12-03, owner decision): a vendor whose subscription
+// has EXPIRED (past the 7-day grace) is fully blocked from job and money
+// actions. trial / active / grace pass. Subscription pay/renew/status routes,
+// profile and plain reads deliberately do NOT use this so the vendor can renew.
+// Must run after protect + vendorOnly.
+export const requireActiveSubscription = async (req, res, next) => {
+    try {
+        const sub = await getOrCreateSubscription(req.user.id);
+        if (subscriptionStatus(sub) !== 'expired') return next();
+        return res.status(403).json({
+            success: false,
+            code: 'SUBSCRIPTION_EXPIRED',
+            message: 'Your subscription has expired. Renew to continue.',
         });
     } catch (err) {
         return next(err);

@@ -1,5 +1,6 @@
 ﻿import { clampLimit } from "../../util/parsePagination.js"; // Security A-026: list limits capped at 100
 import { SAFE_CUSTOMER_SELECT } from "../../util/publicVendor.js";
+import { CHAT_CLOSED_BOOKING_STATUSES, CHAT_MESSAGE_MAX } from "../../util/bookingStatus.js";
 import prisma from "../../util/prisma.js";
 import { getIO } from '../../socket.js';
 import { createNotification } from "../../util/notificationHelper.js";
@@ -147,7 +148,7 @@ export const getVendorMessages = async (req, res) => {
         // service. conversationId comes from the URL/query, attacker-controlled.
         const conversation = await prisma.conversation.findUnique({
             where: { id: Number(conversationId) },
-            select: { booking: { select: { service: { select: { vendorId: true } } } } },
+            select: { booking: { select: { status: true, service: { select: { vendorId: true } } } } },
         });
 
         if (!conversation) {
@@ -195,6 +196,9 @@ export const sendVendorMessage = async (req, res) => {
         if (!conversationId || !message_text) {
              return res.status(400).json({ message: "Missing fields" });
         }
+        if (typeof message_text !== "string" || message_text.length > CHAT_MESSAGE_MAX) {
+            return res.status(400).json({ message: `Message too long (max ${CHAT_MESSAGE_MAX} characters)` });
+        }
 
         // Ownership check: only the vendor whose service the conversation's
         // booking belongs to may post into it.
@@ -209,6 +213,10 @@ export const sendVendorMessage = async (req, res) => {
 
         if (ownerConversation.booking?.service?.vendorId !== senderId) {
             return res.status(403).json({ message: "Not authorized" });
+        }
+        // B-06 (audit 2026-12-03): no chatting on a closed booking.
+        if (CHAT_CLOSED_BOOKING_STATUSES.includes(ownerConversation.booking?.status)) {
+            return res.status(409).json({ message: "This booking is closed; chat is no longer available.", code: "CHAT_CLOSED" });
         }
 
         const message = await prisma.message.create({

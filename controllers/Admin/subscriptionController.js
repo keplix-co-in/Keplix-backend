@@ -12,6 +12,7 @@ import { GRACE_DAYS, ensurePlansSeeded, getOrCreateSubscription, subscriptionSta
 import { planOut } from '../../services/subscriptionService.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const PLAN_EDITABLE_FIELDS = ['name', 'monthly_price', 'features', 'is_active', 'sort_order'];
 
 export const listPlansAdmin = async (req, res) => {
   try {
@@ -29,8 +30,13 @@ export const updatePlan = async (req, res) => {
     const code = String(req.params.code || '').toLowerCase();
     const existing = await prisma.subscriptionPlan.findUnique({ where: { code } });
     if (!existing) return sendError(res, 404, 'PLAN_NOT_FOUND', 'Plan not found');
-    const plan = await prisma.subscriptionPlan.update({ where: { code }, data: req.body });
-    Logger.warn(`[Admin subscriptions] admin ${req.user.id} updated plan ${code}: ${JSON.stringify(req.body)}`);
+    // B-07 (audit 2026-12-03): whitelist the editable columns; never write
+    // req.body straight to the DB (code, id, timestamps etc. are not editable).
+    const data = {};
+    for (const key of PLAN_EDITABLE_FIELDS) if (req.body?.[key] !== undefined) data[key] = req.body[key];
+    if (Object.keys(data).length === 0) return sendError(res, 400, 'VALIDATION_ERROR', 'Nothing to update');
+    const plan = await prisma.subscriptionPlan.update({ where: { code }, data });
+    Logger.warn(`[Admin subscriptions] admin ${req.user.id} updated plan ${code}: ${JSON.stringify(data)}`);
     return res.json({ ...planOut(plan), is_active: plan.is_active });
   } catch (err) {
     Logger.error(`[Admin subscriptions] update plan: ${err.message}`);

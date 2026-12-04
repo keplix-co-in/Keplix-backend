@@ -1,10 +1,13 @@
 ﻿import { acceptOwnCloudinaryUrl, signPrivateUrl } from "../../util/cloudinary.js";
 import prisma from "../../util/prisma.js";
+import { normalizeIndianPhone } from "../../util/phone.js";
 import Logger from "../../util/logger.js";
 import { eraseUserPii } from "../../services/accountErasureService.js";
 import { getUserDataExport } from "../../services/accountExportService.js";
 
 
+
+export const OPEN_BOOKING_STATUSES = ['pending', 'confirmed', 'scheduled', 'in_progress', 'service_completed', 'disputed'];
 
 const signProfileDocs = (p) => ({
   ...p,
@@ -68,6 +71,23 @@ export const updateUserProfile = async (req, res) => {
       profile_picture = req.file?.cloudinary?.secure_url;
     }
 
+    // B-04 (audit 2026-12-03): validate before saving. Phone must be a real
+    // Indian mobile (stored as typed, trimmed); name/address are trimmed + bounded.
+    if (name !== undefined) {
+      name = String(name).trim();
+      if (name.length < 1 || name.length > 80) return res.status(400).json({ message: "Name must be 1-80 characters", code: "VALIDATION_ERROR" });
+    }
+    if (phone !== undefined && phone !== null && String(phone).trim() !== "") {
+      phone = String(phone).trim();
+      if (!normalizeIndianPhone(phone)) return res.status(400).json({ message: "Enter a valid 10-digit mobile number", code: "VALIDATION_ERROR" });
+    } else if (phone !== undefined) {
+      phone = null;
+    }
+    if (address !== undefined && address !== null) {
+      address = String(address).trim();
+      if (address.length > 300) return res.status(400).json({ message: "Address is too long (max 300 characters)", code: "VALIDATION_ERROR" });
+    }
+
     // Build update data - only include fields that are provided
     const updateData = {};
     if (name !== undefined) updateData.name = name;
@@ -117,6 +137,24 @@ export const deleteUserAccount = async (req, res) => {
     // this route, unlike controllers/Admin/userController.js's deleteUser.
     if (req.user.id !== userId) {
       return res.status(403).json({ message: "Not authorized" });
+    }
+
+    // C-07 (audit 2026-12-03): refuse while a booking is still open (as the
+    // customer, or as the garage whose service it is), so nobody erases an
+    // account that owes or is owed a job. They can retry once everything is
+    // completed or cancelled.
+    const openBookings = await prisma.booking.count({
+      where: {
+        status: { in: OPEN_BOOKING_STATUSES },
+        OR: [{ userId }, { service: { vendorId: userId } }],
+      },
+    });
+    if (openBookings > 0) {
+      return res.status(409).json({
+        message: "You still have active bookings. Complete or cancel them before deleting your account.",
+        code: "ACTIVE_BOOKINGS",
+        count: openBookings,
+      });
     }
 
     const result = await eraseUserPii(userId, { io: req.app?.get?.("io") });

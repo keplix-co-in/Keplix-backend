@@ -1,6 +1,8 @@
 ﻿import Razorpay from "razorpay";
 import prisma from "../../util/prisma.js";
 import { sendError } from "../../util/apiError.js";
+import { sumGarageBills } from "../../util/vendorEarnings.js";
+import { PAYOUT_DEAD_BOOKING_STATUSES } from "../../util/payoutRules.js";
 
 
 
@@ -112,9 +114,12 @@ export const getVendorEarnings = async (req, res) => {
         },
       };
 
+      // M-09 (audit 2026-12-03): pending money excludes refunded/disputed
+      // bookings too (shared PAYOUT_DEAD list), and only counts captured payments.
       const pendingWhere = {
+        status: 'success',
         booking: {
-          status: { notIn: ['cancelled', 'canceled'] },
+          status: { notIn: PAYOUT_DEAD_BOOKING_STATUSES },
           service: {
             vendorId,
           },
@@ -126,7 +131,9 @@ export const getVendorEarnings = async (req, res) => {
         status: 'success',
         vendorPayoutStatus: { in: ['pending', 'processing', 'paid', 'settled'] },
       };
-      const [total, todayData, weekData, monthData, pendingData, lastMonthData, monthEarnedData] = await Promise.all([
+      // M-03: bills the garage marked paid (UPI/cash) count at bill total, credited at paid_at.
+      const [total, todayData, weekData, monthData, pendingData, lastMonthData, monthEarnedData,
+        gTotal, gToday, gWeek, gMonth, gLastMonth] = await Promise.all([
         prisma.payment.aggregate({
           _sum: { vendorAmount: true },
           where: {
@@ -179,20 +186,26 @@ export const getVendorEarnings = async (req, res) => {
           _sum: { vendorAmount: true },
           where: { ...earnedWhere, createdAt: { gte: startOfMonth } },
         }),
+        sumGarageBills(prisma, vendorId),
+        sumGarageBills(prisma, vendorId, { gte: today }),
+        sumGarageBills(prisma, vendorId, { gte: startOfWeek }),
+        sumGarageBills(prisma, vendorId, { gte: startOfMonth }),
+        sumGarageBills(prisma, vendorId, { gte: startOfLastMonth, lt: sameTimeLastMonth }),
       ]);
 
-    const monthEarnings = monthData._sum?.vendorAmount ? Number(monthData._sum.vendorAmount) : 0;
-    const monthEarned = monthEarnedData?._sum?.vendorAmount ? Number(monthEarnedData._sum.vendorAmount) : 0;
-    const lastMonthEarnings = lastMonthData?._sum?.vendorAmount ? Number(lastMonthData._sum.vendorAmount) : 0;
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const monthEarnings = r2((monthData._sum?.vendorAmount ? Number(monthData._sum.vendorAmount) : 0) + (gMonth ?? 0));
+    const monthEarned = r2((monthEarnedData?._sum?.vendorAmount ? Number(monthEarnedData._sum.vendorAmount) : 0) + (gMonth ?? 0));
+    const lastMonthEarnings = r2((lastMonthData?._sum?.vendorAmount ? Number(lastMonthData._sum.vendorAmount) : 0) + (gLastMonth ?? 0));
     // No baseline last month: report 0, not a fake +100% / Infinity.
     const growthPercentage = lastMonthEarnings > 0
       ? Math.round(((monthEarned - lastMonthEarnings) / lastMonthEarnings) * 1000) / 10
       : 0;
     res.json({
-      today_earnings: todayData._sum?.vendorAmount ? Number(todayData._sum.vendorAmount) : 0,
-      week_earnings: weekData._sum?.vendorAmount ? Number(weekData._sum.vendorAmount) : 0,
+      today_earnings: r2((todayData._sum?.vendorAmount ? Number(todayData._sum.vendorAmount) : 0) + (gToday ?? 0)),
+      week_earnings: r2((weekData._sum?.vendorAmount ? Number(weekData._sum.vendorAmount) : 0) + (gWeek ?? 0)),
       month_earnings: monthEarnings,
-      total_earnings: total._sum?.vendorAmount ? Number(total._sum.vendorAmount) : 0,
+      total_earnings: r2((total._sum?.vendorAmount ? Number(total._sum.vendorAmount) : 0) + (gTotal ?? 0)),
       pending_earnings: pendingData._sum?.vendorAmount ? Number(pendingData._sum.vendorAmount) : 0,
       growth_percentage: growthPercentage,
     });

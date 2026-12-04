@@ -15,7 +15,7 @@ jest.unstable_mockModule('../../util/prisma.js', () => ({
     service: { findUnique: jest.fn() },
     // updateMany: the dispute write is now guarded on status
     // 'service_completed' in its WHERE.
-    booking: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn() },
+    booking: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     // createBooking now checks the requested time against the vendor's
     // opening hours before the transaction (see checkSlotBookable).
     vendorProfile: { findUnique: jest.fn() },

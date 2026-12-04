@@ -1,5 +1,7 @@
 import express from 'express';
 import { getPendingPayouts, settlePayout, getFinanceKpis, refundPayment, getRefunds } from '../../controllers/Admin/financeController.js';
+import { validateRequest } from '../../middleware/validationMiddleware.js';
+import { adminRefundBodySchema } from '../../validators/Admin/reasonValidator.js';
 import { authAdmin, authorizeAdmin, authorizeSuperAdmin } from '../../middleware/authAdminMiddleware.js';
 
 const router = express.Router();
@@ -112,6 +114,6 @@ router.post("/finance/payouts/:id/settle", authAdmin, authorizeAdmin, authorizeS
  *         description: Refund processed
  */
 // Same reasoning as settle above: an actual gateway refund, super_admin only.
-router.post("/finance/payments/:id/refund", authAdmin, authorizeAdmin, authorizeSuperAdmin, refundPayment);
+router.post("/finance/payments/:id/refund", authAdmin, authorizeAdmin, authorizeSuperAdmin, validateRequest(adminRefundBodySchema), refundPayment);
 
 export default router;

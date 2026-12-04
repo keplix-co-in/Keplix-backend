@@ -3,8 +3,8 @@ import { getVendorBookings, updateBookingStatus, respondToServiceRequest, reques
 // Security A-020 / SYS-003: every route here is vendor-only (per route, not
 // router.use, because several vendor routers share the /service_api prefix
 // with user routers). requireApprovedVendor gates money/job actions only.
-import { vendorOnly, requireApprovedVendor } from '../../middleware/roleMiddleware.js';
-import { photoUploadPrecheck } from '../../middleware/photoUploadPrecheck.js';
+import { vendorOnly, requireApprovedVendor, requireActiveSubscription } from '../../middleware/roleMiddleware.js';
+import { photoUploadPrecheck, bookingStatusUploadPrecheck } from '../../middleware/photoUploadPrecheck.js';
 import { vendorPhotoUploadLimiter } from '../../middleware/rateLimitMiddleware.js';
 import { protect } from '../../middleware/authMiddleware.js';
 import { validateRequest } from '../../middleware/validationMiddleware.js';
@@ -83,7 +83,7 @@ router.get('/:vendorId/bookings', protect, vendorOnly, getVendorBookings);
  *       200:
  *         description: Response recorded successfully
  */
-router.patch('/bookings/:id/respond', protect, vendorOnly, requireApprovedVendor, validateRequest(respondToServiceRequestSchema), respondToServiceRequest);
+router.patch('/bookings/:id/respond', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(respondToServiceRequestSchema), respondToServiceRequest);
 
 /**
  * @swagger
@@ -120,7 +120,7 @@ router.patch('/bookings/:id/respond', protect, vendorOnly, requireApprovedVendor
  *       200:
  *         description: Response recorded successfully
  */
-router.patch('/:vendorId/bookings/:id/respond', protect, vendorOnly, requireApprovedVendor, validateRequest(respondToServiceRequestSchema), respondToServiceRequest);
+router.patch('/:vendorId/bookings/:id/respond', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(respondToServiceRequestSchema), respondToServiceRequest);
 
 /**
  * @swagger
@@ -161,7 +161,7 @@ router.patch('/:vendorId/bookings/:id/respond', protect, vendorOnly, requireAppr
  *       200:
  *         description: Booking status updated successfully
  */
-router.post('/:vendorId/bookings/update/:id', protect, vendorOnly, requireApprovedVendor, uploadFieldss([{ name: 'images', maxCount: 10 }]), (req, res, next) => {
+router.post('/:vendorId/bookings/update/:id', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorPhotoUploadLimiter, bookingStatusUploadPrecheck, uploadFieldss([{ name: 'images', maxCount: 10 }], { imageOnly: true }), (req, res, next) => {
   next();
 }, validateRequest(updateBookingStatusSchema), updateBookingStatus);
 
@@ -204,7 +204,7 @@ router.post('/:vendorId/bookings/update/:id', protect, vendorOnly, requireApprov
  *       200:
  *         description: Booking status updated successfully
  */
-router.patch('/:vendorId/bookings/update/:id', protect, vendorOnly, requireApprovedVendor, uploadFieldss([{ name: 'images', maxCount: 10 }]), (req, res, next) => {
+router.patch('/:vendorId/bookings/update/:id', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorPhotoUploadLimiter, bookingStatusUploadPrecheck, uploadFieldss([{ name: 'images', maxCount: 10 }], { imageOnly: true }), (req, res, next) => {
   next(); // Keep PATCH for backward compatibility if needed, but prefer POST for files
 }, validateRequest(updateBookingStatusSchema), updateBookingStatus);
 
@@ -240,7 +240,7 @@ router.patch('/:vendorId/bookings/update/:id', protect, vendorOnly, requireAppro
  *       409:
  *         description: The earlier slot is already occupied
  */
-router.post('/:vendorId/bookings/:id/early-start', protect, vendorOnly, requireApprovedVendor, validateRequest(requestEarlyStartSchema), requestEarlyStart);
+router.post('/:vendorId/bookings/:id/early-start', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(requestEarlyStartSchema), requestEarlyStart);
 
 // ---- Pricing v2 workshop flow (docs/PRICING_V2_API.md sections 3-4) ----
 
@@ -315,7 +315,7 @@ router.get('/bookings/:id/pricing', protect, vendorOnly, requireApprovedVendor, 
  *       409:
  *         description: Not allowed in the current state (NOT_V2, INVALID_STATE, NOT_CHECKED_IN, BILL_EXISTS, ...)
  */
-router.post('/bookings/:id/check-in', protect, vendorOnly, requireApprovedVendor, validateRequest(checkInSchema), vendorCheckIn);
+router.post('/bookings/:id/check-in', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(checkInSchema), vendorCheckIn);
 
 /**
  * @swagger
@@ -345,7 +345,7 @@ router.post('/bookings/:id/check-in', protect, vendorOnly, requireApprovedVendor
  *       409:
  *         description: Not allowed in the current state (NOT_V2, INVALID_STATE, NOT_CHECKED_IN, BILL_EXISTS, ...)
  */
-router.post('/bookings/:id/inspection/start', protect, vendorOnly, requireApprovedVendor, vendorStartInspection);
+router.post('/bookings/:id/inspection/start', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorStartInspection);
 
 /**
  * @swagger
@@ -369,7 +369,7 @@ router.post('/bookings/:id/inspection/start', protect, vendorOnly, requireApprov
  *       409:
  *         description: INSPECTION_NOT_STARTED, INVALID_STATE, BILL_EXISTS, NOT_CHECKED_IN, NOT_V2
  */
-router.post('/bookings/:id/inspection/complete', protect, vendorOnly, requireApprovedVendor, vendorCompleteInspection);
+router.post('/bookings/:id/inspection/complete', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorCompleteInspection);
 
 /**
  * @swagger
@@ -399,7 +399,7 @@ router.post('/bookings/:id/inspection/complete', protect, vendorOnly, requireApp
  *       409:
  *         description: Not allowed in the current state (NOT_V2, INVALID_STATE, NOT_CHECKED_IN, BILL_EXISTS, ...)
  */
-router.post('/bookings/:id/work/start', protect, vendorOnly, requireApprovedVendor, vendorStartWork);
+router.post('/bookings/:id/work/start', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorStartWork);
 
 /**
  * @swagger
@@ -429,7 +429,7 @@ router.post('/bookings/:id/work/start', protect, vendorOnly, requireApprovedVend
  *       409:
  *         description: Not allowed in the current state (NOT_V2, INVALID_STATE, NOT_CHECKED_IN, BILL_EXISTS, ...)
  */
-router.post('/bookings/:id/work/complete', protect, vendorOnly, requireApprovedVendor, vendorCompleteWork);
+router.post('/bookings/:id/work/complete', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorCompleteWork);
 
 /**
  * @swagger
@@ -492,7 +492,7 @@ router.post('/bookings/:id/work/complete', protect, vendorOnly, requireApprovedV
  *       409:
  *         description: Not allowed in the current state (NOT_V2, INVALID_STATE, NOT_CHECKED_IN, BILL_EXISTS, ...)
  */
-router.post('/bookings/:id/extra-work', protect, vendorOnly, requireApprovedVendor, validateRequest(extraWorkSchema), vendorRequestExtraWork);
+router.post('/bookings/:id/extra-work', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(extraWorkSchema), vendorRequestExtraWork);
 
 /**
  * @swagger
@@ -524,7 +524,7 @@ router.post('/bookings/:id/extra-work', protect, vendorOnly, requireApprovedVend
  *       409:
  *         description: Not allowed in the current state (NOT_V2, INVALID_STATE, NOT_CHECKED_IN, BILL_EXISTS, ...)
  */
-router.post('/bookings/:id/final-bill', protect, vendorOnly, requireApprovedVendor, vendorIssueFinalBill);
+router.post('/bookings/:id/final-bill', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorIssueFinalBill);
 
 /**
  * @swagger
@@ -567,8 +567,8 @@ router.post('/bookings/:id/final-bill', protect, vendorOnly, requireApprovedVend
  *         description: Not allowed in the current state (NOT_V2, INVALID_STATE, NOT_CHECKED_IN, BILL_EXISTS, ...)
  */
 // Pay-the-garage (2026-11-22): vendor records that the customer paid the garage directly.
-router.post('/bookings/:id/final-bill/mark-paid', protect, vendorOnly, requireApprovedVendor, validateRequest(markPaidSchema), vendorMarkBillPaid);
-router.post('/bookings/:id/final-bill/void', protect, vendorOnly, requireApprovedVendor, validateRequest(voidBillSchema), vendorVoidFinalBill);
+router.post('/bookings/:id/final-bill/mark-paid', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(markPaidSchema), vendorMarkBillPaid);
+router.post('/bookings/:id/final-bill/void', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(voidBillSchema), vendorVoidFinalBill);
 
 /**
  * @swagger
@@ -580,7 +580,7 @@ router.post('/bookings/:id/final-bill/void', protect, vendorOnly, requireApprove
  *     security:
  *       - bearerAuth: []
  */
-router.post('/bookings/:id/photos', protect, vendorOnly, requireApprovedVendor, vendorPhotoUploadLimiter, photoUploadPrecheck, uploadFieldss([{ name: 'photos', maxCount: 10 }]), vendorAddPhotos);
+router.post('/bookings/:id/photos', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorPhotoUploadLimiter, photoUploadPrecheck, uploadFieldss([{ name: 'photos', maxCount: 10 }], { imageOnly: true }), vendorAddPhotos);
 
 /**
  * @swagger
@@ -592,7 +592,7 @@ router.post('/bookings/:id/photos', protect, vendorOnly, requireApprovedVendor, 
  *     security:
  *       - bearerAuth: []
  */
-router.post('/bookings/:id/parts-used', protect, vendorOnly, requireApprovedVendor, validateRequest(partsUsedSchema), vendorPartsUsed);
+router.post('/bookings/:id/parts-used', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(partsUsedSchema), vendorPartsUsed);
 
 /**
  * @swagger
@@ -611,7 +611,7 @@ router.post('/bookings/:id/parts-used', protect, vendorOnly, requireApprovedVend
  *       409:
  *         description: NOT_CHECKED_IN, BILL_EXISTS, INVALID_STATE
  */
-router.put('/bookings/:id/parts-used', protect, vendorOnly, requireApprovedVendor, validateRequest(partsListSchema), vendorReplaceParts);
+router.put('/bookings/:id/parts-used', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, validateRequest(partsListSchema), vendorReplaceParts);
 
 /**
  * @swagger
@@ -633,7 +633,7 @@ router.get('/bookings/:id/customer-contact', protect, vendorOnly, requireApprove
  *     security:
  *       - bearerAuth: []
  */
-router.post('/bookings/:id/bill-link', protect, vendorOnly, requireApprovedVendor, vendorBillLink);
+router.post('/bookings/:id/bill-link', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorBillLink);
 
 /**
  * @swagger

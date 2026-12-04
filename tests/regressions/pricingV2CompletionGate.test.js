@@ -51,7 +51,7 @@ describe('v2 completion gate', () => {
   });
 
   test('v2 booking with a bill -> completes, and the write re-checks the bill in its WHERE', async () => {
-    mockPrisma.booking.findFirst.mockResolvedValue(row({ bookingQuote: { id: 9 }, finalBills: [{ id: 3 }] }));
+    mockPrisma.booking.findFirst.mockResolvedValue(row({ bookingQuote: { id: 9 }, bookingJob: { work_completed_at: new Date() }, finalBills: [{ id: 3 }] }));
     const res = mockRes();
     await updateBookingStatus(req(), res);
     expect(res.status).not.toHaveBeenCalled();

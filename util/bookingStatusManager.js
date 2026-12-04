@@ -580,6 +580,15 @@ class BookingStatusManager {
             {
               // Pay-at-garage (2026-11-22): no Payment row is normal; close with no payout.
               payment: { is: null },
+              // C-02 follow-up: confirmBookingAndQueuePayout now refuses a v2
+              // booking whose bill is unsettled. Without this filter such rows
+              // matched every tick, failed, and (oldest first) filled the whole
+              // batch of 50 so nothing else auto-confirmed. Legacy (no quote),
+              // paid, or Rs 0 bills only.
+              OR: [
+                { bookingQuote: { is: null } },
+                { finalBills: { some: { OR: [{ status: 'paid' }, { status: 'issued', total: 0 }] } } },
+              ],
             },
           ],
         },

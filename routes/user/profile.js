@@ -59,7 +59,7 @@ router.get('/:userId/profile', protect, getUserProfileData);
  *       200:
  *         description: User profile updated successfully
  */
-router.put('/:userId/profile', protect, uploadSingle('profile_picture'), updateUserProfile);
+router.put('/:userId/profile', protect, uploadSingle('profile_picture', { imageOnly: true }), updateUserProfile);
 
 /**
  * @swagger

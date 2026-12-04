@@ -66,8 +66,16 @@ export const handleRazorpayWebhook = async (req, res) => {
       payload?.refund?.entity?.id ||
       payload?.order?.entity?.id ||
       'unknown';
+    // Audit M-12: the payment/refund status is part of the fallback key so a
+    // 'failed' and a later 'captured' delivery for the same payment in the
+    // same second can't collapse into one row and drop the second event.
+    const entityStatus =
+      payload?.payment?.entity?.status ||
+      payload?.refund?.entity?.status ||
+      payload?.order?.entity?.status ||
+      '';
     const eventId = req.headers['x-razorpay-event-id']
-      || `${event}:${entityId}:${req.body?.created_at || ''}`;
+      || `${event}:${entityId}:${entityStatus}:${req.body?.created_at || ''}`;
 
     try {
       await prisma.webhookEvent.create({

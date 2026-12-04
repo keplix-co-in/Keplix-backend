@@ -21,7 +21,7 @@ const mockPrisma = {
   phoneIdentity: { deleteMany: jest.fn(), findUnique: jest.fn() },
   vehicle: { updateMany: jest.fn(), findMany: jest.fn() },
   walkInJob: { updateMany: jest.fn(), findMany: jest.fn() },
-  booking: { findMany: jest.fn() },
+  booking: { findMany: jest.fn(), count: jest.fn().mockResolvedValue(0) },
   payment: { findMany: jest.fn() },
   bookingVehicle: { findMany: jest.fn() },
   healthSheet: { findMany: jest.fn() },

@@ -8,6 +8,7 @@ import { settleV2PaymentInTx } from "../util/pricingV2Payment.js";
 import { executeCancellationRefund } from "./refundPolicy.js";
 import { createNotification } from "../util/notificationHelper.js";
 import { renderNotification, NOTIFICATION_TYPES } from "../util/notificationTemplates.js";
+import Logger from "../util/logger.js";
 
 const razorpay = new Razorpay({
   key_id: process.env.RAZORPAY_KEY_ID,
@@ -442,6 +443,28 @@ export const recordCapturedPaymentFromWebhook = async ({ orderId, paymentId, amo
   }
 
   const bookingId = Number(bookingIdHint);
+
+  // Audit M-05: notes.bookingId on the *payment* is client-controlled
+  // (checkout lets the payer set notes), so on its own it could attach a
+  // captured payment to someone else's booking. We store no order id for
+  // booking payments, so the only trustworthy link is the gateway order: it
+  // is created server-side with our secret key, so ITS notes.bookingId is
+  // ours. Accept the hint only if the fetched order for this webhook's
+  // order_id names the same booking; otherwise log and ignore.
+  let orderBookingId = null;
+  if (orderId) {
+    try {
+      const order = await razorpay.orders.fetch(orderId);
+      orderBookingId = order?.notes?.bookingId ?? null;
+    } catch (err) {
+      Logger.warn(`[Webhook] Could not fetch order ${orderId} to verify booking hint: ${err.message}`);
+    }
+  }
+  if (orderBookingId == null || String(orderBookingId) !== String(bookingIdHint)) {
+    Logger.warn(`[Webhook] Ignoring bookingId hint ${bookingIdHint} for payment ${paymentId}: order ${orderId} does not confirm it`);
+    return { created: false, unresolved: true };
+  }
+
   const booking = await prisma.booking.findUnique({
     where: { id: bookingId },
     // V2_AMOUNT_INCLUDE: pricing v2 bookings are charged their final bill.

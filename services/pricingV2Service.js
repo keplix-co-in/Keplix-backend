@@ -20,7 +20,7 @@ import prisma from '../util/prisma.js';
 import { getIO } from '../socket.js';
 import { addNotificationJob } from '../queues/notificationQueue.js';
 import { renderNotification, NOTIFICATION_TYPES } from '../util/notificationTemplates.js';
-import { buildBillLines, fromPaise, lineTotalPaise, toPaise } from '../util/billMath.js';
+import { buildBillLines, billExceedsMax, MAX_BILL_AMOUNT_RUPEES, fromPaise, lineTotalPaise, toPaise } from '../util/billMath.js';
 import {
   approvedItemsOf,
   buildPricingView,
@@ -618,6 +618,12 @@ export const issueFinalBill = (ctx) =>
       approvedItems: approvedItemsOf(requests),
     });
 
+    // Audit M-13: refuse an over-the-cap total or line with a clear 400
+    // instead of letting it overflow the DB column into a 500. The throw
+    // rolls back the lapsing above.
+    if (billExceedsMax(built)) {
+      throw new PricingError(400, 'BILL_TOO_LARGE', `A bill total or line cannot exceed ₹${MAX_BILL_AMOUNT_RUPEES.toLocaleString('en-IN')}.`);
+    }
     // Owner decision 2026-11-21: Razorpay's minimum charge is ₹1, so a bill
     // between ₹0 and ₹1 could never be paid. Refuse it (the garage adjusts
     // lines) rather than forgiving money. The throw rolls back any lapsing.

@@ -141,6 +141,29 @@ export async function resolvePayoutHoldUntil(completedAt = new Date()) {
 }
 
 /**
+ * Audit M-11: the effective escrow hold for a payment, computed at read time.
+ * A stored payoutHoldUntil wins. NULL (legacy rows, or a hold that failed to
+ * save) is NOT "release immediately": it is the booking's service_completed_at
+ * (else the payment's createdAt) plus the configured hold hours, so an old row
+ * already past that window still pays out and a fresh one can't skip the
+ * hold. Nothing is written back (no backfill). Returns null = no hold.
+ */
+export async function resolveEffectivePayoutHoldUntil(payment, booking) {
+  if (payment?.payoutHoldUntil) return new Date(payment.payoutHoldUntil);
+  const anchor = booking?.service_completed_at ?? payment?.createdAt;
+  if (!anchor) return null;
+  let hours = DEFAULTS.payoutHoldHours;
+  try {
+    const settings = await getPlatformSettings();
+    hours = Number(settings.payoutHoldHours ?? DEFAULTS.payoutHoldHours);
+  } catch {
+    // settings unreadable: fall back to the default hold rather than none
+  }
+  if (!Number.isFinite(hours) || hours <= 0) return null;
+  return new Date(new Date(anchor).getTime() + hours * 60 * 60 * 1000);
+}
+
+/**
  * Whether a booking created at `createdAt` uses pricing v2 (gets a
  * BookingQuote). Off when the setting is null. Anchored to the booking's own
  * creation time, like isHealthSheetRequiredFor, so turning it on never

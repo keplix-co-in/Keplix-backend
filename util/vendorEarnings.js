@@ -5,7 +5,7 @@
  * new is stored, and there is no commission (the 12% was dropped 2026-11-20;
  * the only deduction is Payment.platformFee as already recorded).
  */
-import { PAYOUT_READY_BOOKING_STATUSES } from './payoutRules.js';
+import { PAYOUT_READY_BOOKING_STATUSES, PAYOUT_DEAD_BOOKING_STATUSES } from './payoutRules.js';
 
 const num = (v) => (v === null || v === undefined ? null : Number(v.toString()));
 const paise = (v) => Math.round((num(v) ?? 0) * 100);
@@ -94,4 +94,32 @@ export const summarizeEarnings = (rows) => {
     refunded_count: refunded,
     next_payout_at: nextPayoutAt,
   };
+};
+
+/**
+ * M-03 (audit 2026-12-03, owner decision): a bill the garage marked paid
+ * (UPI/cash via markBillPaid) leaves no Payment row, so it never reached the
+ * earnings figures. It counts at the bill total, credited at paid_at. Bills of
+ * bookings that ALSO have a captured/refunded online Payment are skipped so the
+ * same rupee is never counted twice; dead bookings (cancelled/refunded/disputed)
+ * are skipped too.
+ */
+export const garageBillWhere = (vendorId, range = {}) => ({
+  status: 'paid',
+  paid_method: { not: null },
+  ...(range.gte || range.lt ? { paid_at: { ...(range.gte ? { gte: range.gte } : {}), ...(range.lt ? { lt: range.lt } : {}) } } : {}),
+  booking: {
+    status: { notIn: PAYOUT_DEAD_BOOKING_STATUSES },
+    service: { vendorId },
+    OR: [
+      { payment: { is: null } },
+      { payment: { is: { status: { notIn: ['success', 'refunded'] } } } },
+    ],
+  },
+});
+
+/** Sum of garage-paid bill totals in a paid_at range, in rupees (paise-safe). */
+export const sumGarageBills = async (db, vendorId, range = {}) => {
+  const agg = await db.finalBill.aggregate({ _sum: { total: true }, where: garageBillWhere(vendorId, range) });
+  return agg?._sum?.total ? rupees(paise(agg._sum.total)) : 0;
 };

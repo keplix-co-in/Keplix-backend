@@ -20,7 +20,7 @@ jest.unstable_mockModule('../../util/prisma.js', () => ({
   default: {
     vehicle: { findUnique: jest.fn() },
     service: { findUnique: jest.fn() },
-    booking: { findFirst: jest.fn(), create: jest.fn() },
+    booking: { findFirst: jest.fn(), create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     bookingVehicle: { create: jest.fn() },
     // createBooking now checks the requested time against the vendor's
     // opening hours before the transaction (see checkSlotBookable).

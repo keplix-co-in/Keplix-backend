@@ -92,6 +92,22 @@ export const createSubscriptionOrder = async ({ vendorId, plan_code, period }) =
   // paid claim and failing the webhook. With the row already there it only reads.
   await getOrCreateSubscription(vendorId);
 
+  // M-14 (audit 2026-12-03): re-opening the pay screen within 10 minutes reuses
+  // the still-open order for the same plan/period/price instead of piling up new ones.
+  const reusable = await prisma.subscriptionPayment.findFirst?.({
+    where: {
+      vendorId, plan_code: plan.code, period, status: 'created',
+      created_at: { gte: new Date(Date.now() - 10 * 60 * 1000) },
+    },
+    orderBy: { created_at: 'desc' },
+  });
+  if (reusable && toPaise(reusable.amount) === amountPaise) {
+    return {
+      order_id: reusable.razorpay_order_id, amount: amountPaise, currency: 'INR',
+      key_id: process.env.RAZORPAY_KEY_ID, plan_code: plan.code, period,
+    };
+  }
+
   const order = await razorpay.orders.create({
     amount: amountPaise,
     currency: 'INR',
@@ -160,6 +176,10 @@ export const verifySubscriptionPayment = async ({ vendorId, razorpay_order_id, r
       payment = await razorpay.payments.fetch(razorpay_payment_id);
     } catch {
       throw new SubscriptionError(502, 'GATEWAY_ERROR', 'Unable to verify payment with gateway');
+    }
+    // M-06 (audit 2026-12-03): the amount is only meaningful in INR.
+    if ((payment?.currency ?? 'INR') !== 'INR') {
+      throw new SubscriptionError(400, 'PAYMENT_MISMATCH', 'Payment does not match this order');
     }
     if (payment?.order_id !== razorpay_order_id || Number(payment?.amount) !== toPaise(row.amount)) {
       throw new SubscriptionError(400, 'PAYMENT_MISMATCH', 'Payment does not match this order');

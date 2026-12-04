@@ -20,7 +20,7 @@ jest.unstable_mockModule('../../util/prisma.js', () => ({
   default: {
     vehicle: { findUnique: jest.fn() },
     service: { findUnique: jest.fn() },
-    booking: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn() },
+    booking: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     bookingEarlyStart: { update: jest.fn(), updateMany: jest.fn() },
     vendorProfile: { findUnique: jest.fn() },
     // Subscription visibility (2026-11-22): an active subscription so createBooking is not blocked.

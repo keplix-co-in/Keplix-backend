@@ -1,4 +1,5 @@
 ﻿
+import { notifyAdminsMaterialProfileChange } from "../../services/vendorProfileChangeService.js";
 import prisma from "../../util/prisma.js";
 import { setupVendorPayoutAccount, updateVendorPayoutAccount } from "../../util/payoutHelper.js";
 import Logger from "../../util/logger.js";
@@ -290,10 +291,16 @@ export const updateVendorProfile = async (req, res) => {
 
         // Security A-020: no role change here any more. A client flag used to
         // promote any account to 'vendor'; vendors get the role at signup.
+        // L-04: snapshot the material fields first so an approved vendor's edit can be flagged to admins.
+        const materialBefore = await prisma.vendorProfile.findUnique({
+            where: { userId: req.user.id },
+            select: { status: true, business_name: true, address: true, latitude: true, longitude: true },
+        });
         const vendorProfile = await prisma.vendorProfile.update({
             where: { userId: req.user.id },
             data: updates
         });
+        await notifyAdminsMaterialProfileChange({ vendorId: req.user.id, before: materialBefore, after: vendorProfile });
         if (payoutChanged) await notifyPayoutAccountChanged(req.user.id);
 
         // Setup or update payout account if bank/UPI details were provided.

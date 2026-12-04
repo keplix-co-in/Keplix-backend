@@ -288,8 +288,12 @@ export const getServiceById = async (req, res) => {
  */
 export const getServiceCategories = async (req, res) => {
   try {
+    // B-09 (audit 2026-12-03): every other public listing already filters on an
+    // approved + visible vendor; categories did not, so they leaked unapproved
+    // vendors' category names. Same filter now.
     const categories = await prisma.service.groupBy({
       by: ["category"],
+      where: { is_active: true, vendor: { vendorProfile: { status: APPROVED_VENDOR_STATUS }, ...visibleVendorWhere() } },
     });
     const formatted = categories.map((c) => ({ name: c.category }));
     res.json(formatted);

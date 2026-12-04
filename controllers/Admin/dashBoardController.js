@@ -1,10 +1,15 @@
 import prisma from "../../util/prisma.js";
+import { istDayStart } from "../../util/istDate.js";
+import { PAYOUT_DEAD_BOOKING_STATUSES } from "../../util/payoutRules.js";
+
+// L-09: "today" is the IST day (server runs in UTC), not UTC midnight.
+// L-10: cancelled bookings are not "bookings today".
+const NOT_CANCELLED = { notIn: ["cancelled", "canceled"] };
 
 export const getDashboardMetrics = async (req, res) => {
   try {
 
-    const todayStart = new Date();
-    todayStart.setHours(0,0,0,0);
+    const todayStart = istDayStart();
 
     const [
       todayGMV,
@@ -14,14 +19,17 @@ export const getDashboardMetrics = async (req, res) => {
       newUsersToday,
       pendingPayouts,
       todayWalkInGMV,
-      walkInCommissionRevenue
+      walkInCommissionRevenue,
+      subscriptionRevenue
     ] = await Promise.all([
 
       // GMV (total booking value today)
       prisma.payment.aggregate({
         _sum: { amount: true },
+        // L-08: booking payments only (subscription payments have no bookingId).
         where: {
           status: "success",
+          bookingId: { not: null },
           createdAt: { gte: todayStart }
         }
       }),
@@ -31,6 +39,7 @@ export const getDashboardMetrics = async (req, res) => {
       prisma.payment.aggregate({
         _sum: { platformFee: true },
         where: {
+          bookingId: { not: null }, // L-08: subscription payments are not booking commission
           OR: [{ status: "success" }, { status: "refunded", feeModel: "on_top" }]
         }
       }),
@@ -38,6 +47,7 @@ export const getDashboardMetrics = async (req, res) => {
       // Bookings Today
       prisma.booking.count({
         where: {
+          status: NOT_CANCELLED,
           createdAt: { gte: todayStart }
         }
       }),
@@ -64,9 +74,12 @@ export const getDashboardMetrics = async (req, res) => {
       // Pending payouts
       prisma.payment.aggregate({
         _sum: { vendorAmount: true },
+        // L-01 (audit 2026-12-03): same rule as the finance KPI: pending AND
+        // processing, and never for cancelled/refunded/disputed bookings.
         where: {
-          vendorPayoutStatus: "pending",
-          status: "success"
+          vendorPayoutStatus: { in: ["pending", "processing"] },
+          status: "success",
+          booking: { status: { notIn: PAYOUT_DEAD_BOOKING_STATUSES } }
         }
       }),
 
@@ -92,6 +105,13 @@ export const getDashboardMetrics = async (req, res) => {
       prisma.walkInJob.aggregate({
         _sum: { commission_amount: true },
         where: { status: "completed" }
+      }),
+
+      // L-08: vendor subscription income, reported on its own line so it never
+      // inflates booking GMV / commission.
+      prisma.subscriptionPayment.aggregate({
+        _sum: { amount: true },
+        where: { status: "paid" }
       })
 
     ]);
@@ -110,7 +130,9 @@ export const getDashboardMetrics = async (req, res) => {
       pendingPayouts: pendingPayouts._sum.vendorAmount || 0,
       // Broken out separately too, so a sudden GMV jump can be traced to
       // which channel actually drove it instead of one opaque total.
-      walkInGMVToday: Number(todayWalkInGMV._sum.amount_collected || 0)
+      walkInGMVToday: Number(todayWalkInGMV._sum.amount_collected || 0),
+      // L-08 (additive): all-time paid vendor subscriptions, kept out of the figures above.
+      subscriptionRevenue: Number(subscriptionRevenue?._sum?.amount || 0)
     });
 
   } catch (error) {
@@ -124,8 +146,7 @@ export const getDashboardDetails = async (req, res) => {
 
     const { type } = req.query;
 
-    const todayStart = new Date();
-    todayStart.setHours(0,0,0,0);
+    const todayStart = istDayStart();
 
     let data = [];
 
@@ -134,6 +155,7 @@ export const getDashboardDetails = async (req, res) => {
       data = await prisma.payment.findMany({
         where: {
           status: "success",
+          bookingId: { not: null }, // L-08
           createdAt: { gte: todayStart }
         },
         select: {
@@ -153,6 +175,7 @@ export const getDashboardDetails = async (req, res) => {
     else if (type === "bookings") {
       data = await prisma.booking.findMany({
         where: {
+          status: NOT_CANCELLED, // L-10
           createdAt: { gte: todayStart }
         },
         select: {
@@ -201,7 +224,8 @@ export const getDashboardDetails = async (req, res) => {
     else if (type === "revenue") {
       data = await prisma.payment.findMany({
         where: {
-          status: "success"
+          status: "success",
+          bookingId: { not: null }, // L-08
         },
         select: {
           id: true,
@@ -215,8 +239,9 @@ export const getDashboardDetails = async (req, res) => {
     else if (type === "payouts") {
       data = await prisma.payment.findMany({
         where: {
-          vendorPayoutStatus: "pending",
-          status: "success"
+          vendorPayoutStatus: { in: ["pending", "processing"] }, // L-01
+          status: "success",
+          booking: { status: { notIn: PAYOUT_DEAD_BOOKING_STATUSES } },
         },
         select: {
           id: true,

@@ -563,20 +563,33 @@ export const unregisterWebPush = async (req, res) => {
   }
 };
 
+// C-01 (audit 2026-12-03): pushToken null/'' clears the caller's token (logout);
+// a non-empty token is first removed from every OTHER user (one token = one
+// user), so a shared phone never delivers account A's pushes to account B.
 export const updatePushToken = async (req, res) => {
   try {
-    const { pushToken } = req.body;
-    const userId = req.user.id; // Assuming auth middleware sets req.user
+    const raw = req.body?.pushToken;
+    const userId = req.user.id;
+    if (raw !== null && raw !== undefined && typeof raw !== 'string') {
+      return res.status(400).json({ success: false, error: 'pushToken must be a string or null' });
+    }
+    if (typeof raw === 'string' && raw.length > 4096) {
+      return res.status(400).json({ success: false, error: 'pushToken too long' });
+    }
+    const token = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
 
-    await prisma.user.update({
-      where: { id: userId },
-      data: { pushToken }
-    });
+    if (token === null) {
+      await prisma.user.update({ where: { id: userId }, data: { pushToken: null } });
+    } else {
+      await prisma.$transaction([
+        prisma.user.updateMany({ where: { pushToken: token, id: { not: userId } }, data: { pushToken: null } }),
+        prisma.user.update({ where: { id: userId }, data: { pushToken: token } }),
+      ]);
+    }
 
     res.json({ success: true, message: 'Push token updated' });
   } catch (error) {
-    console.error('âŒ Update push token error:', error);
-    // Security A-008: error.message (Prisma/driver/gateway internals) is logged, never returned.
+    console.error('Update push token error:', error);
     res.status(500).json({ success: false, error: 'Failed to update push token' });
   }
 };

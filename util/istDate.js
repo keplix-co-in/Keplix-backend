@@ -44,3 +44,6 @@ export const bookingStartInstant = (bookingDate, bookingTime) => {
   if (key === null || minutes === null) return null;
   return new Date(new Date(`${key}T00:00:00.000Z`).getTime() + minutes * 60 * 1000 - IST_OFFSET_MS);
 };
+
+/** L-09 (audit 2026-12-03): the instant the IST calendar day of `now` began (00:00 IST = 18:30Z the day before). */
+export const istDayStart = (now = new Date()) => new Date(`${istDayKey(now)}T00:00:00+05:30`);

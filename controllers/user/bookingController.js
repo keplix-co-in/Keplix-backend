@@ -392,6 +392,8 @@ export const getCancellationPreview = async (req, res) => {
   }
 };
 
+export const MAX_OPEN_PENDING_PER_USER = 5;
+
 // @desc    Create a new booking request (vendor must accept before payment)
 // @route   POST /service_api/bookings/
 export const createBooking = async (req, res) => {
@@ -420,6 +422,26 @@ export const createBooking = async (req, res) => {
         });
         if (!service) {
             return res.status(404).json({ message: "Service not found" });
+        }
+
+        // B-03 (audit 2026-12-03): a vendor cannot book their own service (fake
+        // reviews/earnings), and a customer cannot flood a garage with pending
+        // requests: max MAX_OPEN_PENDING_PER_USER overall, 1 per user+service.
+        if (service.vendorId === req.user.id) {
+            return res.status(403).json({ message: "You cannot book your own service.", code: "SELF_BOOKING_NOT_ALLOWED" });
+        }
+        {
+            const pendingMine = await prisma.booking.findMany({
+                where: { userId: req.user.id, status: "pending" },
+                select: { serviceId: true },
+                take: MAX_OPEN_PENDING_PER_USER + 1,
+            });
+            if (pendingMine.some((b) => b.serviceId === service.id)) {
+                return res.status(409).json({ message: "You already have a pending request for this service.", code: "DUPLICATE_PENDING_BOOKING" });
+            }
+            if (pendingMine.length >= MAX_OPEN_PENDING_PER_USER) {
+                return res.status(429).json({ message: "You have too many pending booking requests. Wait for garages to respond or cancel some.", code: "TOO_MANY_PENDING_BOOKINGS" });
+            }
         }
 
         // Snapshot the price NOW, at the segment this vehicle resolves to. This

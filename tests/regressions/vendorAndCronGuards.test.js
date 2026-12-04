@@ -120,7 +120,7 @@ describe('D3 — vendor status:"completed" is guarded', () => {
    */
   test('CURRENT POLICY: completion does not require payment', async () => {
     prisma.booking.findFirst.mockResolvedValue(
-      unacceptedUnpaidBooking({ status: 'confirmed', vendor_status: 'accepted', payment: null }),
+      unacceptedUnpaidBooking({ status: 'in_progress', vendor_status: 'accepted', payment: null }),
     );
     const req = mockReq({ status: 'completed' });
     const res = mockRes();

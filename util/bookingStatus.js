@@ -52,3 +52,8 @@ export const isBookingPayable = (booking) =>
   Boolean(booking) &&
   booking.vendor_status === "accepted" &&
   PAYABLE_BOOKING_STATUSES.includes(booking.status);
+
+// B-06 (audit 2026-12-03): chat is closed once a booking is over. Disputed
+// stays open so both sides can still talk it through.
+export const CHAT_CLOSED_BOOKING_STATUSES = ['cancelled', 'canceled', 'refunded', 'completed', 'user_confirmed'];
+export const CHAT_MESSAGE_MAX = 1000;

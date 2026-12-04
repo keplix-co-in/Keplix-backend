@@ -1,4 +1,5 @@
 import prisma from "../util/prisma.js";
+import { resolveEffectivePayoutHoldUntil } from "../util/platformSettings.js";
 import { addPayoutJob } from "../queues/payoutQueue.js";
 import { PAYOUT_READY_BOOKING_STATUSES, PAYOUT_DEAD_BOOKING_STATUSES, PAYOUT_BLOCKING_STATUSES, payoutAccountHoldReason } from "../util/payoutRules.js";
 
@@ -114,12 +115,15 @@ export const claimAndQueuePayout = async (paymentId) => {
         };
       }
 
-      // 3. The escrow hold set when the booking was completed. NULL means no
-      //    hold was recorded (payments completed before this existed), which
-      //    is treated as releasable rather than frozen forever.
-      if (p.payoutHoldUntil && p.payoutHoldUntil > new Date()) {
+      // 3. The escrow hold set when the booking was completed. NULL (legacy
+      //    rows) is no longer "releasable immediately": the hold is derived at
+      //    read time from service_completed_at / createdAt + default hold
+      //    (audit M-11), so old rows past it still pay out, nothing is
+      //    frozen, and nothing is backfilled.
+      const holdUntil = await resolveEffectivePayoutHoldUntil(p, p.booking);
+      if (holdUntil && holdUntil > new Date()) {
         return {
-          error: `Payout is still within the hold window (releasable at ${p.payoutHoldUntil.toISOString()})`,
+          error: `Payout is still within the hold window (releasable at ${holdUntil.toISOString()})`,
           status: 400,
         };
       }

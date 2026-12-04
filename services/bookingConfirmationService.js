@@ -64,7 +64,9 @@ export const confirmBookingAndQueuePayout = async ({ userId, bookingId, rating, 
     where: { id: bookingId },
     include: {
       service: { select: { vendorId: true, name: true } },
-      payment: true
+      payment: true,
+      bookingQuote: { select: { id: true } },
+      finalBills: { where: { status: { in: ['issued', 'paid'] } }, select: { status: true, total: true } },
     }
   });
 
@@ -81,6 +83,20 @@ export const confirmBookingAndQueuePayout = async ({ userId, bookingId, rating, 
       "Cannot confirm booking. Vendor must mark service as completed first.",
       400
     );
+  }
+
+  // C-02 (audit 2026-12-03): a pricing-v2 booking can only be closed by the
+  // customer once its bill is settled (paid at the garage / captured online)
+  // or is Rs 0. Otherwise the booking closed with the garage unpaid.
+  if (booking.bookingQuote) {
+    const settled = booking.payment?.status === 'success'
+      || (booking.finalBills ?? []).some((b) => b.status === 'paid' || Number(b.total?.toString?.() ?? b.total) === 0);
+    if (!settled) {
+      throw new BookingConfirmationError(
+        "The final bill has not been paid yet. Pay the garage before confirming.",
+        409
+      );
+    }
   }
 
   let result;

@@ -2,7 +2,8 @@ import express from 'express';
 // Security A-020 / SYS-003: every route here is vendor-only (per route, not
 // router.use, because several vendor routers share the /service_api prefix
 // with user routers). requireApprovedVendor gates money/job actions only.
-import { vendorOnly, requireApprovedVendor } from '../../middleware/roleMiddleware.js';
+import { vendorPhotoUploadLimiter } from '../../middleware/rateLimitMiddleware.js';
+import { vendorOnly, requireApprovedVendor, requireActiveSubscription } from '../../middleware/roleMiddleware.js';
 import { protect } from '../../middleware/authMiddleware.js';
 import { validateRequest } from '../../middleware/validationMiddleware.js';
 import { uploadAny } from '../../middleware/uploadMiddleware.js';
@@ -28,7 +29,7 @@ router.get('/health-components', protect, vendorOnly, listHealthComponents);
  *     security:
  *       - bearerAuth: []
  */
-router.post('/health-sheets', protect, vendorOnly, requireApprovedVendor, uploadAny(), validateRequest(createHealthSheetSchema), createHealthSheet);
+router.post('/health-sheets', protect, vendorOnly, requireApprovedVendor, requireActiveSubscription, vendorPhotoUploadLimiter, uploadAny({ imageOnly: true }), validateRequest(createHealthSheetSchema), createHealthSheet);
 
 router.get('/health-sheets/:id', protect, vendorOnly, getHealthSheet);
 router.get('/bookings/:id/health-sheet', protect, vendorOnly, getHealthSheetForBooking);

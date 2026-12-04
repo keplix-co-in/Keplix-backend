@@ -3,7 +3,7 @@ import { getPromotions, createPromotion, updatePromotion, deletePromotion } from
 // Security A-020 / SYS-003: every route here is vendor-only (per route, not
 // router.use, because several vendor routers share the /service_api prefix
 // with user routers). requireApprovedVendor gates money/job actions only.
-import { vendorOnly } from '../../middleware/roleMiddleware.js';
+import { vendorOnly, requireActiveSubscription } from '../../middleware/roleMiddleware.js';
 import { protect } from '../../middleware/authMiddleware.js';
 import { validateRequest } from '../../middleware/validationMiddleware.js';
 import { createPromotionSchema } from '../../validators/vendor/promotionValidators.js';
@@ -73,7 +73,7 @@ router.get('/:vendorId/promotions', protect, vendorOnly, getPromotions);
  *       201:
  *         description: Promotion created successfully
  */
-router.post('/:vendorId/promotions/create', protect, vendorOnly, validateRequest(createPromotionSchema), createPromotion);
+router.post('/:vendorId/promotions/create', protect, vendorOnly, requireActiveSubscription, validateRequest(createPromotionSchema), createPromotion);
 
 /**
  * @swagger
@@ -118,7 +118,7 @@ router.post('/:vendorId/promotions/create', protect, vendorOnly, validateRequest
  *       200:
  *         description: Promotion updated successfully
  */
-router.put('/:vendorId/promotions/:promoId/update', protect, vendorOnly, updatePromotion);
+router.put('/:vendorId/promotions/:promoId/update', protect, vendorOnly, requireActiveSubscription, updatePromotion);
 
 /**
  * @swagger

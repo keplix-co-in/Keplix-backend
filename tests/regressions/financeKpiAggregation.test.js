@@ -31,6 +31,7 @@ const mockPrisma = {
   payment: { aggregate: jest.fn() },
   refund: { aggregate: jest.fn() },
   walkInJob: { aggregate: jest.fn() },
+  subscriptionPayment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }) },
   booking: { count: jest.fn() },
   user: { count: jest.fn() },
 };

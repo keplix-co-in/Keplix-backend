@@ -238,7 +238,8 @@ export const issueRefund = async ({ paymentId, amount, reason, idempotencyKey, i
     }
 
     const requested = amount != null ? Number(amount) : remaining;
-    if (!(requested > 0) || requested > remaining + 0.005) {
+    // M-10 (audit 2026-12-03): compare in whole paise, not floats with a tolerance.
+    if (!(requested > 0) || Math.round(requested * 100) > Math.round(remaining * 100)) {
       throw new RefundError(`Refund amount must be between 0 and ${remaining.toFixed(2)}`, 400);
     }
     // Razorpay refuses refunds under ₹1 (2026-11-03: a ₹1 payment less its

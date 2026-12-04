@@ -45,3 +45,28 @@ export const photoUploadPrecheck = async (req, res, next) => {
     return next(err);
   }
 };
+
+/**
+ * B-02 (audit 2026-12-03): early reject for the booking status route
+ * (POST/PATCH /:vendorId/bookings/update/:id) BEFORE its images reach
+ * Cloudinary. Wrong owner -> 404 (no id probing); a booking that is not open
+ * for a vendor status change -> 409. The controller re-checks everything.
+ */
+export const OPEN_FOR_VENDOR_UPDATE = ['confirmed', 'scheduled', 'in_progress'];
+export const bookingStatusUploadPrecheck = async (req, res, next) => {
+  const bookingId = parseIdParam(req.params.id);
+  if (!bookingId) return fail(res, 400, 'VALIDATION_ERROR', 'Invalid booking id');
+  try {
+    const booking = await prisma.booking.findFirst({
+      where: { id: bookingId, service: { vendorId: req.user.id } },
+      select: { status: true },
+    });
+    if (!booking) return fail(res, 404, 'NOT_FOUND', 'Booking not found');
+    if (!OPEN_FOR_VENDOR_UPDATE.includes(booking.status)) {
+      return fail(res, 409, 'INVALID_STATE', `This booking is ${booking.status}; it cannot be updated`);
+    }
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+};

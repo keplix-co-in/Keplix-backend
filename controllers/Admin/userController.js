@@ -1,6 +1,8 @@
 import { clampLimit } from "../../util/parsePagination.js"; // Security A-026: list limits capped at 100
 import prisma from "../../util/prisma.js";
 import { eraseUserPii } from "../../services/accountErasureService.js";
+import { deleteSupabaseUser } from "../../util/supabaseAuth.js";
+import Logger from "../../util/logger.js";
 
 export const getUserMetrics = async (req, res) => {
   try {
@@ -155,12 +157,39 @@ export const deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
     const userId = Number(id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ message: "Invalid user id" });
+    }
+
+    // L-06 (audit 2026-12-03): this endpoint is for customers only. Vendors
+    // and admins used to be deletable here, ignoring their garage bookings.
+    const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, supabaseId: true } });
+    if (!target) return res.status(404).json({ message: "User not found" });
+    if (target.role !== "user") {
+      return res.status(403).json({ message: "Only customer accounts can be deleted here", code: "NOT_A_CUSTOMER" });
+    }
+    // Defensive: a customer account should have no garage-side bookings, but
+    // refuse if any still-open ones exist rather than orphan a job.
+    const vendorSideOpen = await prisma.booking.count({
+      where: { service: { vendorId: userId }, status: { in: ["pending", "confirmed", "scheduled", "in_progress", "service_completed", "disputed"] } },
+    });
+    if (vendorSideOpen > 0) {
+      return res.status(409).json({ message: "This account still has open bookings as a garage", code: "ACTIVE_BOOKINGS" });
+    }
+    // The Supabase login must go too, or the person can still sign in. Best
+    // effort AFTER the local change: a failure is logged, never blocks it.
+    const dropLogin = async () => {
+      if (!target.supabaseId) return;
+      try { await deleteSupabaseUser(target.supabaseId); }
+      catch (e) { Logger.error(`[Admin] Supabase user delete failed for ${userId}: ${e.message}`); }
+    };
 
     const bookingCount = await prisma.booking.count({ where: { userId } });
 
     if (bookingCount === 0) {
       // No booking/payment history — safe to hard-delete.
       await prisma.user.delete({ where: { id: userId } });
+      await dropLogin();
       return res.json({ message: "User deleted successfully" });
     }
 
@@ -174,6 +203,7 @@ export const deleteUser = async (req, res) => {
     // reachable from this admin action at all (2026-09-12 audit, F11).
     // eraseUserPii deactivates AND redacts those fields.
     const result = await eraseUserPii(userId, { io: req.app?.get?.("io") });
+    await dropLogin();
 
     res.json({
       message: "User deactivated and personal data erased (has existing booking history, so the account record itself was retained rather than deleted)",

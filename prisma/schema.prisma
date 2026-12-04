@@ -167,6 +167,11 @@ model VendorProfile {
   breaks               String?
   holidays             String?
   status               String  @default("pending")
+  // L-03 (audit 2026-12-03): who decided the last approve/reject/suspend, why, and when.
+  // Additive + nullable; no FK (decided_by is an Admin.id).
+  decision_reason      String?
+  decided_by           Int?
+  decided_at           DateTime?
   onboarding_completed Boolean @default(false)
   image                String?
   cover_image          String?

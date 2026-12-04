@@ -120,6 +120,19 @@ export const inspectionWaiverPaise = (quote, approvedItems = []) => {
 export const WAIVER_LINE_NAME = 'Inspection fee waived';
 
 /**
+ * Audit M-13: one ceiling for a final bill total AND for any single line
+ * (Rs 5,00,000). Without it a typo (or abuse) could push a total past the
+ * Decimal(10,2) column and surface as a 500, or create an absurd charge.
+ */
+export const MAX_BILL_AMOUNT_RUPEES = 500000;
+
+/** True when the bill total or any line exceeds MAX_BILL_AMOUNT_RUPEES. */
+export const billExceedsMax = ({ lines = [], totalPaise = 0 }) => {
+  const maxPaise = MAX_BILL_AMOUNT_RUPEES * 100;
+  return Math.abs(totalPaise) > maxPaise || lines.some((l) => Math.abs(toPaise(l.line_total)) > maxPaise);
+};
+
+/**
  * The final bill's lines and totals, from the quote and the approved extras.
  *
  * Only `approvedItems` are passed in: the caller (util/pricingV2.js) has

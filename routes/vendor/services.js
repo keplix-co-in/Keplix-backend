@@ -3,7 +3,7 @@ import { getVendorServices, createService, updateService, deleteService } from '
 // Security A-020 / SYS-003: every route here is vendor-only (per route, not
 // router.use, because several vendor routers share the /service_api prefix
 // with user routers). requireApprovedVendor gates money/job actions only.
-import { vendorOnly } from '../../middleware/roleMiddleware.js';
+import { vendorOnly, requireActiveSubscription } from '../../middleware/roleMiddleware.js';
 import { protect } from '../../middleware/authMiddleware.js';
 import {uploadSingle} from '../../middleware/uploadMiddleware.js';
 import { validateRequest } from '../../middleware/validationMiddleware.js';
@@ -80,7 +80,7 @@ router.get('/:vendorId/services', protect, vendorOnly, getVendorServices);
  *       201:
  *         description: Service created successfully
  */
-router.post('/:vendorId/services/create', protect, vendorOnly, uploadSingle('image'), validateRequest(createServiceSchema), createService);
+router.post('/:vendorId/services/create', protect, vendorOnly, requireActiveSubscription, uploadSingle('image', { imageOnly: true }), validateRequest(createServiceSchema), createService);
 
 /**
  * @swagger
@@ -127,7 +127,7 @@ router.post('/:vendorId/services/create', protect, vendorOnly, uploadSingle('ima
  *       200:
  *         description: Service updated successfully
  */
-router.put('/:vendorId/services/update/:id', protect, vendorOnly,uploadSingle('image'),  validateRequest(updateServiceSchema), updateService);
+router.put('/:vendorId/services/update/:id', protect, vendorOnly, requireActiveSubscription,uploadSingle('image', { imageOnly: true }),  validateRequest(updateServiceSchema), updateService);
 
 /**
  * @swagger

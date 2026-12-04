@@ -3,8 +3,9 @@ import { z } from 'zod';
 export const createBookingSchema = z.object({
   serviceId: z.number().int().positive({ message: "Service ID is required" }),
   booking_date: z.string().datetime({ message: "Invalid date format (ISO 8601 required)" }),
-  booking_time: z.string().min(1, { message: "Booking time is required" }),
-  notes: z.string().optional(),
+  booking_time: z.string().min(1, { message: "Booking time is required" }).max(20),
+  // B-05 (audit 2026-12-03): bounded free text.
+  notes: z.string().max(500).optional(),
   // Optional: which of the user's saved cars this booking is for. Absent
   // entirely is a normal booking with no segment pricing, same as before this
   // field existed — nothing here is required.
@@ -12,9 +13,9 @@ export const createBookingSchema = z.object({
 });
 
 export const updateBookingSchema = z.object({
-  booking_date: z.string().optional(), // Allow flexible date formats
-  booking_time: z.string().optional(),
-  notes: z.string().optional(),
+  booking_date: z.string().max(40).optional(), // Allow flexible date formats
+  booking_time: z.string().max(20).optional(),
+  notes: z.string().max(500).optional(), // B-05
   // CUSTOMER-facing endpoint, so the only status a customer legitimately owns is
   // cancellation. This used to accept the full lifecycle enum, which meant a
   // customer could PUT {status:"service_completed"} on their own booking -- the

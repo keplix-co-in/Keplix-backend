@@ -34,14 +34,17 @@ export const getVendorMetrics = async (req, res) => {
       }),
 
    
-      prisma.user.count({
-        where: {
-          role: "vendor",
-          vendorProfile: {
-            status: "pending"
-          }
-        }
-      }),
+      // Audit L-20: count only pending vendors whose onboarding is complete
+      // (computeOnboarding = same rule as the approval gate), so half-done
+      // signups don't inflate the KPI. Derived in JS, hence a bounded scan.
+      prisma.user.findMany({
+        where: { role: "vendor", vendorProfile: { is: { status: "pending" } } },
+        select: {
+          vendorProfile: { select: APPROVAL_PROFILE_SELECT },
+          documents: { select: { document_type: true } },
+        },
+        take: APPROVAL_SCAN_CAP,
+      }).then((rows) => rows.filter((u) => computeOnboarding(u.vendorProfile, u.documents).complete).length),
 
   
       prisma.user.count({
@@ -268,7 +271,8 @@ export const setVendorStatus = async (req, res) => {
 
     const updated = await prisma.vendorProfile.update({
       where: { userId: vendorId },
-      data: { status },
+      // L-03: persist the decision (who / why / when), not only a log line.
+      data: { status, decision_reason: reason ?? null, decided_by: req.user?.id ?? null, decided_at: new Date() },
       select: { userId: true, status: true, business_name: true },
     });
 

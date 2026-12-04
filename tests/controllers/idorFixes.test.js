@@ -21,6 +21,7 @@ jest.unstable_mockModule('../../util/prisma.js', () => ({
       update: jest.fn(),
       aggregate: jest.fn(),
     },
+    finalBill: { aggregate: jest.fn().mockResolvedValue({ _sum: { total: 0 } }) },
     review: {
       findUnique: jest.fn(),
       create: jest.fn(),

@@ -30,7 +30,9 @@ import { PRICING_FLOW_INCLUDE, withPricingFlow } from "../../util/pricingV2.js";
 // (see LEGACY_VENDOR_STATUS_ALIASES).
 const VENDOR_STATUS_TRANSITIONS = {
   in_progress: ['confirmed', 'scheduled'],
-  service_completed: ['in_progress', 'confirmed', 'scheduled'],
+  // B-01 (audit 2026-12-03): completion only from in_progress, so check-in /
+  // inspection / start-work can't be skipped by jumping from confirmed.
+  service_completed: ['in_progress'],
 };
 
 // Shipped partner-app versions (ServiceCompletion.jsx, Bookings.jsx) send
@@ -360,6 +362,7 @@ export const updateBookingStatus = async (req, res) => {
         createdAt: true,
         // Pricing v2 completion gate (below).
         bookingQuote: { select: { id: true } },
+        bookingJob: { select: { work_completed_at: true } },
         finalBills: { where: { status: { in: ['issued', 'paid'] } }, select: { id: true }, take: 1 },
       }
     });
@@ -374,7 +377,7 @@ export const updateBookingStatus = async (req, res) => {
       return res.status(400).json({
         message: status === 'in_progress'
           ? `Cannot start service. Booking must be confirmed first. Current status: ${currentBooking.status}`
-          : `Cannot mark completed. Service must be in progress or confirmed. Current status: ${currentBooking.status}`,
+          : `Cannot mark completed. Service must be in progress. Current status: ${currentBooking.status}`,
       });
     }
 
@@ -408,6 +411,15 @@ export const updateBookingStatus = async (req, res) => {
           success: false,
           code: 'BILL_NOT_ISSUED',
           message: 'Issue the final bill before marking this booking completed.',
+        });
+      }
+      // B-01: a v2 (BookingQuote) booking must have finished the job flow
+      // (work/complete) before it can close; the bill gate above covers billing.
+      if (currentBooking.bookingQuote && !currentBooking.bookingJob?.work_completed_at) {
+        return res.status(409).json({
+          success: false,
+          code: 'WORK_NOT_COMPLETED',
+          message: 'Mark the work complete before closing this booking.',
         });
       }
     }

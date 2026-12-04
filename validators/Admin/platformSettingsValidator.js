@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 export const updatePlatformSettingsSchema = z.object({
   isPlatformFeeEnabled: z.boolean().optional(),
-  platformFeePercentage: z.number().min(0).max(1).optional(),
+  // L-05 (audit 2026-12-03): cap at 30% so a typo can't set a 100% fee.
+  platformFeePercentage: z.number().min(0).max(0.3).optional(),
   isHealthSheetRequired: z.boolean().optional(),
   // ISO date string or null to clear it. Enforcing the gate with no
   // healthSheetRequiredFrom would gate every existing booking immediately —

@@ -141,6 +141,7 @@ describe('cancel-no-show route guard', () => {
     expect(layer.route.methods.post).toBe(true);
     const handles = layer.route.stack.map((s) => s.handle);
     expect(handles.slice(0, 3)).toEqual([authAdmin, authorizeAdmin, authorizeSuperAdmin]);
-    expect(handles[3]).toBe(cancelNoShowBooking);
+    expect(handles[handles.length - 1]).toBe(cancelNoShowBooking); // validateRequest sits between (L-11)
+
   });
 });

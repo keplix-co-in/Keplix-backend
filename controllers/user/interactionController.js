@@ -1,4 +1,5 @@
 import { clampLimit } from "../../util/parsePagination.js";
+import { CHAT_CLOSED_BOOKING_STATUSES, CHAT_MESSAGE_MAX } from "../../util/bookingStatus.js";
 import prisma from "../../util/prisma.js";
 import { getIO } from "../../socket.js";
 import { createNotification } from "../../util/notificationHelper.js";
@@ -231,12 +232,15 @@ export const sendMessage = async (req, res) => {
     if (!conversationId || !message_text) {
       return res.status(400).json({ message: "Missing fields" });
     }
+    if (typeof message_text !== "string" || message_text.length > CHAT_MESSAGE_MAX) {
+      return res.status(400).json({ message: `Message too long (max ${CHAT_MESSAGE_MAX} characters)` });
+    }
 
     // Ownership check: only the user who owns the conversation's booking may
     // post into it. conversationId is attacker-controlled body input.
     const ownerConversation = await prisma.conversation.findUnique({
       where: { id: Number(conversationId) },
-      select: { booking: { select: { userId: true } } },
+      select: { booking: { select: { userId: true, status: true } } },
     });
 
     if (!ownerConversation) {
@@ -245,6 +249,10 @@ export const sendMessage = async (req, res) => {
 
     if (ownerConversation.booking?.userId !== senderId) {
       return res.status(403).json({ message: "Not authorized" });
+    }
+    // B-06: no chatting (and no notification spam) on a closed booking.
+    if (CHAT_CLOSED_BOOKING_STATUSES.includes(ownerConversation.booking?.status)) {
+      return res.status(409).json({ message: "This booking is closed; chat is no longer available.", code: "CHAT_CLOSED" });
     }
 
     const message = await prisma.message.create({

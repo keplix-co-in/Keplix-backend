@@ -38,15 +38,26 @@ const ALLOWED_TYPES = [
   "application/pdf",
 ];
 
+// B-02 (audit 2026-12-03): routes that only ever take photos pass
+// { imageOnly: true } so a PDF is refused, with a smaller per-file cap. Default
+// (no options) keeps the old behaviour for document uploads.
+export const IMAGE_ONLY_TYPES = ALLOWED_TYPES.filter((t) => t.startsWith("image/"));
+export const IMAGE_UPLOAD_LIMITS = { ...UPLOAD_LIMITS, fileSize: 8 * 1024 * 1024 };
+const imageMulter = multer({ storage, limits: IMAGE_UPLOAD_LIMITS });
+const pick = (opts) => ({
+  m: opts?.imageOnly ? imageMulter : multerUpload,
+  types: opts?.imageOnly ? IMAGE_ONLY_TYPES : ALLOWED_TYPES,
+});
+
 // COMMON FUNCTION (reuse for single & multiple)
-const processFile = async (file, fieldName) => {
+const processFile = async (file, fieldName, allowedTypes = ALLOWED_TYPES) => {
   const fileType = await fileTypeFromBuffer(file.buffer);
 
   if (!fileType) {
     throw new Error("Unable to determine file type");
   }
 
-  if (!ALLOWED_TYPES.includes(fileType.mime)) {
+  if (!allowedTypes.includes(fileType.mime)) {
     throw new Error(`Invalid file type: ${fileType.mime}`);
   }
 
@@ -79,13 +90,13 @@ const processFile = async (file, fieldName) => {
 };
 
 // SINGLE FILE
-export const uploadSingle = (fieldName) => [
-  multerUpload.single(fieldName),
+export const uploadSingle = (fieldName, opts) => [
+  pick(opts).m.single(fieldName),
   async (req, res, next) => {
     try {
       if (!req.file) return next();
 
-      const result = await processFile(req.file, fieldName);
+      const result = await processFile(req.file, fieldName, pick(opts).types);
       req.file.cloudinary = result;
 
       next();
@@ -106,14 +117,14 @@ export const uploadSingle = (fieldName) => [
  * the caller, not here, since only the caller knows which field names are
  * actually valid components.
  */
-export const uploadAny = () => [
-  multerUpload.any(),
+export const uploadAny = (opts) => [
+  pick(opts).m.any(),
   async (req, res, next) => {
     try {
       if (!req.files || req.files.length === 0) return next();
 
       for (const file of req.files) {
-        file.cloudinary = await processFile(file, file.fieldname);
+        file.cloudinary = await processFile(file, file.fieldname, pick(opts).types);
       }
 
       next();
@@ -124,8 +135,8 @@ export const uploadAny = () => [
 ];
 
 // MULTIPLE FILES
-export const uploadFieldss = (fields) => [
-  multerUpload.fields(fields),
+export const uploadFieldss = (fields, opts) => [
+  pick(opts).m.fields(fields),
   async (req, res, next) => {
     try {
       if (!req.files) return next();
@@ -136,7 +147,7 @@ export const uploadFieldss = (fields) => [
         processedFiles[fieldName] = [];
 
         for (const file of req.files[fieldName]) {
-          const result = await processFile(file, fieldName);
+          const result = await processFile(file, fieldName, pick(opts).types);
           file.cloudinary = result;
           processedFiles[fieldName].push(file);
         }

@@ -1,5 +1,5 @@
 import express from 'express';
-import { getNotifications, markRead, markAllRead, deleteNotification, createNotification, updateFcmToken } from '../../controllers/user/notificationController.js';
+import { getNotifications, markRead, markAllRead, deleteNotification, createNotification, updateFcmToken, removeFcmToken } from '../../controllers/user/notificationController.js';
 import { protect } from '../../middleware/authMiddleware.js';
 import { adminOnly } from '../../middleware/roleMiddleware.js';
 import { validateRequest } from '../../middleware/validationMiddleware.js';
@@ -29,6 +29,8 @@ const router = express.Router();
  *         description: FCM token updated successfully
  */
 router.put('/users/fcm-token', protect, updateFcmToken);
+// C-01: logout / delete-account hook so the old user stops receiving this phone's pushes.
+router.delete('/users/fcm-token', protect, removeFcmToken);
 
 /**
  * @swagger

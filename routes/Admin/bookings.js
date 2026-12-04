@@ -1,5 +1,7 @@
 import express from 'express';
 import { getBookingMetrics, getBookings, forceCompleteBooking, resolveDisputeForCustomer, cancelNoShowBooking } from '../../controllers/Admin/bookingController.js';
+import { validateRequest } from '../../middleware/validationMiddleware.js';
+import { adminReasonBodySchema } from '../../validators/Admin/reasonValidator.js';
 import { authAdmin, authorizeAdmin, authorizeSuperAdmin } from '../../middleware/authAdminMiddleware.js';
 const router = express.Router();
 
@@ -42,7 +44,7 @@ router.get("/bookings", authAdmin, authorizeAdmin, getBookings);
  */
 // Overrides the normal completion state machine and can trigger a payout --
 // super_admin only (audit #108).
-router.post("/bookings/:id/force-complete", authAdmin, authorizeAdmin, authorizeSuperAdmin, forceCompleteBooking);
+router.post("/bookings/:id/force-complete", authAdmin, authorizeAdmin, authorizeSuperAdmin, validateRequest(adminReasonBodySchema), forceCompleteBooking);
 
 /**
  * @swagger
@@ -55,7 +57,7 @@ router.post("/bookings/:id/force-complete", authAdmin, authorizeAdmin, authorize
  */
 // The other half of dispute resolution force-complete didn't cover (audit
 // #76) -- super_admin only, same reasoning as force-complete above.
-router.post("/bookings/:id/dispute/resolve", authAdmin, authorizeAdmin, authorizeSuperAdmin, resolveDisputeForCustomer);
+router.post("/bookings/:id/dispute/resolve", authAdmin, authorizeAdmin, authorizeSuperAdmin, validateRequest(adminReasonBodySchema), resolveDisputeForCustomer);
 
 /**
  * @swagger
@@ -68,6 +70,6 @@ router.post("/bookings/:id/dispute/resolve", authAdmin, authorizeAdmin, authoriz
  */
 // Moves money (refund) and voids a payout -- super_admin only, same guard as
 // force-complete (DEV-26).
-router.post("/bookings/:id/cancel-no-show", authAdmin, authorizeAdmin, authorizeSuperAdmin, cancelNoShowBooking);
+router.post("/bookings/:id/cancel-no-show", authAdmin, authorizeAdmin, authorizeSuperAdmin, validateRequest(adminReasonBodySchema), cancelNoShowBooking);
 
 export default router;

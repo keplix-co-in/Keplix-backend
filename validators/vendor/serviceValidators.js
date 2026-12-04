@@ -148,7 +148,8 @@ const legacyPriceRules = (body, ctx, { priceRequired }) => {
 
 export const createServiceSchema = z
   .object({
-    name: z.string().min(1, { message: "Service name is required" }),
+    // L-17 (audit 2026-12-03): trimmed, 1-80 chars, same as the other schema.
+    name: z.string().trim().min(1, { message: "Service name is required" }).max(80),
     // Owner 2026-11-21: description is optional (garages may leave it blank).
     // The DB column is non-null, so a missing one is stored as "".
     description: z.string().trim().max(2000).optional().default(""),
@@ -188,7 +189,7 @@ export const createServiceSchema = z
 // e.g. a base line exists depends on what is already stored.
 export const updateServiceSchema = z
   .object({
-    name: z.string().optional(),
+    name: z.string().trim().min(1).max(80).optional(), // L-17
     description: z.string().trim().max(2000).optional(),
     price: priceField,
     duration: z.coerce.number().int().positive().optional(),
